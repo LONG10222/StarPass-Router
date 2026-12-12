@@ -1,0 +1,67 @@
+# StarPass Router
+
+[![Router checks](https://github.com/LONG10222/StarPass-Router/actions/workflows/router.yml/badge.svg)](https://github.com/LONG10222/StarPass-Router/actions/workflows/router.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+**One proxy address for your PlayStation Portal. A separate one for your PS5.**
+
+StarPass runs on an OpenWrt or iStoreOS router alongside your home gateway. Set the HTTP proxy once on each device. From LuCI you can wake Mihomo on demand, switch the shared port to OpenClash, or start a separate Xianniu session for the console.
+
+When you turn a feature off, its listener keeps forwarding requests through the router's default route. Your devices keep their Wi-Fi, gateway and DNS settings.
+
+[Download IPKs](https://github.com/LONG10222/StarPass-Router/releases/latest) · [Setup](#quick-start) · [Routing and diagnostics](docs/routing.md) · [Build](#build-from-source)
+
+## Pick a port
+
+| Device | Example proxy | What to start in LuCI |
+| --- | --- | --- |
+| PlayStation Portal | `192.168.50.2:10081` | **Game** wakes an independent Mihomo core for the selected device. It sleeps after 60 seconds without external traffic. |
+| PS5 | `192.168.50.2:10082` | **Accelerator** sends the selected console's proxy requests through a Xianniu session. Other clients on this port go direct. |
+| Phone or laptop | `192.168.50.2:10081` | **StarPass** uses the OpenClash profile for clients on the shared port. |
+
+Game and StarPass share a port. Starting one stops the other. **Game and Accelerator can run together.** Moving from the Accelerator tab to StarPass stops the managed session and requests a pause for paid time.
+
+Local Remote Play traffic still travels between the Portal and PS5 on your LAN. Only applications that honor an HTTP proxy use these ports. A working Store download says nothing about game UDP, voice chat, NAT type or a particular video app.
+
+## Quick start
+
+You need a trusted IPv4 LAN, LuCI with `luci-compat`, `procd`, Python 3.10+ and an **opkg** firmware. The LuCI interface is currently in Chinese. See the [control names](docs/routing.md#luci-controls).
+
+1. Download the two IPKs and `SHA256SUMS` from the [same release](https://github.com/LONG10222/StarPass-Router/releases/latest). Copy all three to a new directory on the router. From that directory run the following as root.
+
+   ```sh
+   sha256sum -c SHA256SUMS &&
+     opkg install ./xianniu-router_*_all.ipk ./luci-app-starpass_*_all.ipk
+   ```
+
+2. Open **Services → StarPass**. Under **Game → Advanced settings**, set the router's LAN address, LAN DNS and the Portal's reserved IPv4 address. Save the settings. Use the addresses shown on your router in place of the examples above.
+3. For Game, choose the standalone core and your own HTTPS subscription or an existing OpenClash subscription. Install [Mihomo](https://github.com/MetaCubeX/mihomo/releases) for your CPU if the router has no compatible binary. OpenClash can stay stopped.
+4. In the Portal's Wi-Fi settings, enable the manual HTTP proxy. Enter the router address and shared port separately. Start Game and connect to PlayStation services.
+5. For PS5 acceleration, enter the accelerator port on the PS5. In Accelerator, sign in with your Xianniu account, select the console, game, region and line, then start the session.
+
+Both packages are required because the accelerator package also provides the HTTP library. You only need a Xianniu account for acceleration. StarPass mode requires [OpenClash](https://github.com/vernesong/OpenClash) with a working local profile. The packages include no subscription, account or proxy core.
+
+## Check the route
+
+- **Portal** — Open a network service and watch the shared entry's external counters. Leave the Portal idle and run `portalproxy status` to check that the Game core has stopped. Background traffic can reset the timer.
+- **PS5** — Browse the Store. Look for fresh replies on the accelerator channel. The chart below it counts all traffic through that port, including direct requests.
+- **StarPass** — Check Google and YouTube separately. Two consecutive failed checks on the same managed route can trigger a switch. The panel records the result of the new route's end-to-end check.
+
+[How fallback works, what the counters mean and how to troubleshoot](docs/routing.md)
+
+## Build from source
+
+On a development machine with Python 3.10+, Lua 5.1, Ruby and Node.js:
+
+```sh
+git clone https://github.com/LONG10222/StarPass-Router.git
+cd StarPass-Router
+sh scripts/check.sh
+sh scripts/package.sh
+```
+
+The package script writes both IPKs and their checksums to `dist/`. Run the checks in a clean checkout. Set `LUA=lua` if your Lua 5.1 executable is named `lua`.
+
+## License
+
+[MIT](LICENSE). StarPass Router is an independent project. PlayStation, OpenClash, Mihomo and Xianniu are separate products and services.
