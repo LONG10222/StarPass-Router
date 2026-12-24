@@ -1,5 +1,6 @@
 # Import inline nodes only. Routing, DNS, ports and listeners stay local.
 require 'yaml'
+require_relative 'node_labels'
 current, download, output = ARGV
 doc = YAML.safe_load(File.read(current), aliases: true)
 fresh = YAML.safe_load(File.read(download), aliases: false)
@@ -28,7 +29,7 @@ groups.each do |g|
 end
 doc['proxies']=nodes
 # Exclude the provider's quota labels from the change detector.
-usable=lambda { |a| a.reject { |n| n['name'].match?(/剩余流量|套餐到期|到期时间|流量重置|官网|更新订阅|traffic remaining|expire date/i) } }
+usable=lambda { |a| notices=client_notices(a); a.reject { |n| notices.include?(n["name"]) || n['name'].match?(/剩余流量|套餐到期|到期时间|流量重置|官网|更新订阅|traffic remaining|expire date/i) } }
 raise if usable.call(nodes).size < 2
 previous=YAML.safe_load(File.read(current), aliases: true).fetch('proxies')
 File.write(output,YAML.dump(doc))

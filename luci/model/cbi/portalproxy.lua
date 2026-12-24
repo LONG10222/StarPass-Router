@@ -216,7 +216,7 @@ if type(snapshot.nodes) == 'table' then
             if name and name ~= '' and not seen[name] then
                 seen[name] = true
                 local health = node.alive == true and translate('上次可用')
-                    or node.alive == false and translate('上次不可用') or translate('未知')
+                    or node.alive == false and translate('上次未通过或无样本') or translate('未知')
                 preferred:value(name, name .. ' / ' .. latency(node.delay) .. ' / ' .. health)
                 node_rows[#node_rows + 1] = {name = name, delay = latency(node.delay),
                     health = health, selected = node.selected == true and translate('是') or translate('否')}

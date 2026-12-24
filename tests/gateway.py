@@ -183,6 +183,27 @@ class ManualOpenClash(unittest.TestCase):
             self.assertEqual(result['rules'],original['rules'])
             self.assertEqual(json.loads(source.read_text()),original)
 
+    def test_campus_filters_notices_and_unverified_nodes_and_preserves_direct(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source=Path(directory)/'source.yaml';target=Path(directory)/'manual.yaml'
+            nodes=[dict(name='HK',type='hysteria2',fingerprint='ab'*32),
+                   dict(name='JP',type='trojan'),dict(name='plain',type='vmess'),
+                   {'name':'unverified','type':'trojan','skip-cert-verify':True}]
+            nodes.extend(dict(name='客户端'+str(i),type='vmess',uuid='test') for i in range(3))
+            cfg={'proxies':nodes,'proxy-groups':[dict(name='Default',type='select',
+                  proxies=[n['name'] for n in nodes])],
+                 'rules':['MATCH,DIRECT','GEOIP,US,Default,no-resolve','MATCH,Default']}
+            source.write_text(json.dumps(cfg))
+            subprocess.run(['/usr/bin/ruby',str(ROOT/'gateway/openclash_prepare.rb'),str(source),str(target),
+                '7890','9090','192.168.50.1','192.168.50.2','18753','campus'],input=b'',check=True,capture_output=True)
+            result=json.loads(subprocess.check_output(['/usr/bin/ruby','-ryaml','-rjson','-e',
+                'puts JSON.generate(YAML.safe_load(File.read(ARGV[0]), aliases: true))',str(target)],text=True))
+            default,campus=result['proxy-groups']
+            self.assertEqual(len(default['proxies']),4)
+            self.assertEqual(campus['proxies'],['HK','JP'])
+            self.assertEqual(result['rules'],['MATCH,DIRECT','GEOIP,US,StarPass Campus,no-resolve','MATCH,StarPass Campus'])
+            self.assertEqual(json.loads(source.read_text()),cfg)
+
     def test_render_keeps_rules_but_disables_network_takeover(self):
         with tempfile.TemporaryDirectory() as directory:
             source=Path(directory)/'source.yaml';target=Path(directory)/'manual.json'

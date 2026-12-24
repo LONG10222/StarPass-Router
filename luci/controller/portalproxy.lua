@@ -26,6 +26,8 @@ function dashboard_api()
         local commands={
             ['switch-node']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py switch-node',
             ['auto-node']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py auto-node',
+            ['campus-on']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py campus-on',
+            ['campus-off']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py campus-off',
             ['probe-now']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py probe-now',
             ['subscriptions-refresh']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py start-refresh',
             ['sync-nodes']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py sync-nodes',

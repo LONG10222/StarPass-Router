@@ -173,17 +173,26 @@ function renderRoute(route,shared) {
  var node=route.node;
  panel.hidden=!shared.fresh||shared.route!=='starpass'||!node;
  if(panel.hidden){waitingUntil=0;return;}
- text('node-current','默认线路 · '+node.label+' · '+node.protocol+(node.delay?' · '+node.delay+' ms':''));
- text('node-policy',route.fixed?'优先使用此节点 · 故障时仍会换线':'自动选择 · 香港 → 日本 → 其他');
- text('node-quality',route.checks?'近期双站通过 '+route.successes+'/'+route.checks+' · 冷却中 '+route.cooling+' 条 · 同地区优先 Hysteria2':'');
+ text('node-current','默认线路 · '+node.label+' · '+node.protocol+(node.delay?' · '+node.delay+' ms 中位数':''));
+ var campus=!!route.campus, counts=route.counts;
+ var section=fieldNode('campus-details');
+ if(section)section.hidden=!campus;
+ text('node-counts',counts?'本组 '+(counts.ok+counts.unstable+counts.failed+counts.unknown)+' 条 · 最近通过 '+counts.ok+' · 波动 '+counts.unstable+' · 连续未通过 '+counts.failed+' · 待测 '+counts.unknown:'');
+ text('campus-list',(route.top||[]).map(function(row,i){
+  return (i+1)+'. '+row.label+' · '+row.protocol+' · '+row.delay+' ms · '+row.score+' 分（'+row.points.join(' + ')+'）';
+ }).join('\n')||'等待本组探测');
+ text('node-policy',campus?'校园网 · '+(route.fixed&&!route.managed?'手动优先':'安全 55 / 延迟 30 / 地区 15'):route.fixed?'优先使用此节点 · 故障时仍会换线':'自动选择 · 香港 → 日本 → 其他');
+ text('node-quality',route.checks?'近期双站通过 '+route.successes+'/'+route.checks+' · 冷却中 '+route.cooling+' 条'+(campus?'':' · 同地区优先 Hysteria2'):'');
  var events=Array.isArray(route.events)?route.events:[];
  if(events.length&&events[0].at>=requestAt&&route.at>=requestAt)waitingUntil=0;
  var pending=waitingUntil>Date.now();
- text('node-response',route.busy||pending?'正在验证线路，请稍候…':route.message||'延迟取自核心最近一次探测。');
- ['probe-now','switch-node','auto-node'].forEach(function(op){
+ text('node-response',route.busy||pending?'正在验证线路，请稍候…':route.message||'延迟取自最近五次探测的成功样本。');
+ ['probe-now','switch-node','auto-node','campus-on','campus-off'].forEach(function(op){
   var button=fieldNode(op);if(!button)return;
   button.disabled=!!(busy||route.busy||pending);
-  if(op==='auto-node')button.hidden=!route.fixed;
+  if(op==='auto-node')button.hidden=!route.fixed||!!route.managed;
+  if(op==='campus-on')button.hidden=campus;
+  if(op==='campus-off')button.hidden=!campus;
  });
  var list=fieldNode('node-history'),key=JSON.stringify(events);
  if(!list||key===lastHistory)return;
@@ -315,7 +324,7 @@ return baseclass.extend({
     finally{busy=false;button.disabled=false;}
    });
   });
-  ['switch-node','auto-node','probe-now'].forEach(function(operation){
+  ['switch-node','auto-node','probe-now','campus-on','campus-off'].forEach(function(operation){
    var button=fieldNode(operation);if(!button)return;
    button.addEventListener('click',async function(){
     if(busy||waitingUntil>Date.now())return;

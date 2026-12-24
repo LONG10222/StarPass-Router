@@ -9,6 +9,9 @@ import os
 import re
 import subprocess
 import time
+from datetime import datetime
+from functools import lru_cache
+
 
 from entry import option
 
@@ -36,7 +39,7 @@ def local_api():
     def request(path, method='GET', data=None):
         host = str(ip)
         # Bind to the same local address. No proxy environment or redirects.
-        conn = HTTPConnection(host, port, timeout=30 if path.startswith("/configs?") else 5, source_address=(host,0))
+        conn = HTTPConnection(host, port, timeout=30 if path.startswith("/configs?") else (10 if "/delay?" in path else 5), source_address=(host,0))
         try:
             headers = {'Content-Type':'application/json'}
             if secret:
@@ -67,6 +70,52 @@ def proxy_path(name):
     return '/proxies/' + quote(name,safe='')
 
 
+LIVE = Path('/etc/portalproxy/openclash-manual.yaml')
+
+@lru_cache(maxsize=1)
+def pinned_indices(revision):
+    # Only indices leave Ruby. Keep profile names and credentials out of snapshots.
+    result=subprocess.run(['ruby',str(Path(__file__).with_name('openclash_prepare.rb')),
+                           str(LIVE),'','','','','','','pins'],
+                          capture_output=True,text=True,check=True,timeout=4)
+    return {int(i) for i in result.stdout.split()}
+
+
+def median(values):
+    # Minimal OpenWrt Python builds omit decimal, required by statistics.
+    values=sorted(values)
+    i=len(values)//2
+    return (values[i]+values[~i])//2
+
+
+def measurements(item,url):
+    extra=item.get('extra') or {}
+    data=extra.get(url,{}) if url and extra else item
+    history=(data.get('history') or [])[-5:]
+    if not history:return 'unknown',None
+    stamp=history[-1].get('time')
+    if stamp:
+        try:
+            # Go's RFC3339 timestamps may have nanosecond precision.
+            iso=re.sub(r'\.\d+(?=Z|[+-])','',stamp).replace('Z','+00:00')
+            if not -30<=time.time()-datetime.fromisoformat(iso).timestamp()<=360:
+                return 'unknown',None
+        except (TypeError,ValueError,OverflowError):return 'unknown',None
+    values=[h.get('delay') for h in history]
+    valid=[x for x in values if type(x) is int and 0<x<60000]
+    if valid and type(values[-1]) is int and values[-1] in valid:
+        return 'ok',int(median(valid))
+    if len(values)>=3 and not valid:return 'failed',None
+    return 'unstable',int(median(valid)) if valid else None
+
+
+def points(name,item):
+    ms=item.get('delay')
+    return (55 if item.get('pinned') else 45,
+            round(30*max(0,1-ms/800),1) if ms else 0,
+            {'香港':15,'日本':10,'其他地区':0}[region(name)])
+
+
 class Route:
     def __init__(self, api):
         self.api = api
@@ -75,6 +124,7 @@ class Route:
         rules = api('/rules')['rules']
         group = next((r['proxy'] for r in reversed(rules) if r.get('type','').lower()=='match'), '')
         self.path = proxy_path(group)
+        self.campus = group=='StarPass Campus'
         self.refresh()
 
     def refresh(self):
@@ -85,25 +135,35 @@ class Route:
         self.current = group['now']
         self.fixed = group.get('fixed') or ''
         self.nodes = {}
+        pins=set()
+        if self.campus:
+            st=LIVE.stat()
+            pins=pinned_indices((st.st_ino,st.st_mtime_ns))
+        self.counts=dict(ok=0,unstable=0,failed=0,unknown=0)
         for index,name in enumerate(group['all'],1):
             item = proxies.get(name,{})
             protocol = item.get('type','')
             if (not re.fullmatch('[A-Za-z0-9_-]{1,24}',protocol) or 'all' in item
                     or protocol.lower() in ('direct','reject','rejectdrop','pass','compatible','dns')):
                 continue
-            history = item.get('history') or [{}]
-            delay = history[-1].get('delay')
-            self.nodes[name] = dict(label=f'{region(name)} · #{index:02}', protocol=protocol,
-                                    delay=delay if type(delay) is int and 0 < delay < 60000 else None)
+            state,delay=measurements(item,group.get('testUrl'))
+            self.counts[state]+=1
+            row=dict(label=f'{region(name)} · #{index:02}', protocol=protocol,
+                     delay=delay,state=state,pinned=index-1 in pins)
+            if self.campus:
+                row['points']=points(name,row)
+                row['score']=round(sum(row['points']),1)
+            self.nodes[name]=row
         if self.current not in self.nodes or len(self.nodes)<2:
             raise ValueError('No controllable default route')
 
     def test(self,name,urls):
         def measure(url):
-            query=urlencode({'url':url,'timeout':3500,'expected':'204'})
+            limit=8000 if self.campus else 3500
+            query=urlencode({'url':url,'timeout':limit,'expected':'204'})
             try:
                 value=self.api(proxy_path(name)+'/delay?'+query).get('delay')
-                return type(value) is int and 0 < value <= 3500
+                return type(value) is int and 0 < value <= limit
             except ERRORS:
                 return False
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -119,7 +179,7 @@ class Route:
 
 
 def enqueue(action):
-    if action not in ('switch-node','auto-node','probe-now'):
+    if action not in ('switch-node','auto-node','probe-now','campus-on','campus-off'):
         raise ValueError('Invalid operation')
     state = json.loads(STATE.read_text())
     pid = manual_pid()
@@ -162,6 +222,8 @@ class Tracker:
         self.message=''
         self.hold_until=0
         self.changed=False
+        self.managed=''
+        self.rerank_at=0
 
     def record(self,name,ok):
         # Ten recent observations per node, never persisted with provider names.
@@ -173,6 +235,9 @@ class Tracker:
 
     def rank(self,name):
         item=self.route.nodes[name]
+        if self.route.campus:
+            return (dict(ok=0,unstable=1,unknown=2,failed=3)[item['state']],
+                    -item['score'],item['protocol'].lower() not in ('hysteria2','hy2'))
         recent=self.samples.get(name,[])
         return (('香港','日本','其他地区').index(region(name)),
                 item['protocol'].lower() not in ('hysteria2','hy2'),
@@ -187,6 +252,11 @@ class Tracker:
               'busy':busy,'message':self.message}
         if self.route:
             recent=self.samples.get(self.route.current,[])
+            data.update(campus=self.route.campus,counts=self.route.counts,
+                        managed=bool(self.managed and self.managed==self.route.fixed))
+            if self.route.campus:
+                data['top']=[self.route.nodes[k] for k in sorted(self.route.nodes,key=self.rank)
+                             if self.route.nodes[k]['state']=='ok'][:5]
             data.update(node=self.route.nodes[self.route.current],fixed=bool(self.route.fixed),
                         successes=sum(recent),checks=len(recent),
                         cooling=sum(until>time.time() for until in self.penalty.values()))
@@ -213,6 +283,8 @@ class Tracker:
                 for mapping in (self.samples,self.penalty):
                     for name in list(mapping):
                         if name not in self.route.nodes:del mapping[name]
+                if self.managed!=self.route.fixed:
+                    self.managed=''
                 if before and before!=self.route.current:
                     self.changed=True
                     self.hold_until=0
@@ -228,6 +300,21 @@ class Tracker:
         route=self.route
         if not route:
             return results
+        if action in ('campus-on','campus-off'):
+            self.save(True)
+            try:
+                from sync_nodes import change_policy
+                change_policy('campus' if action=='campus-on' else 'classic',self.pid)
+                self.route=Route(local_api())
+                self.managed=self.last_failure=''
+                self.rerank_at=self.retry_after=self.hold_until=0
+                self.penalty.clear()
+                self.note('已启用校园网策略' if self.route.campus else '已恢复地区优先策略')
+                return verify()
+            except ERRORS:
+                self.note('策略切换未确认，请检查线路和订阅，刷新后重试')
+                return verify()
+            finally:self.save()
         now=time.time()
         bad=[k for k,v in results.items() if v!='ok']
         # A single failed sample must not trigger a switch.
@@ -242,10 +329,18 @@ class Tracker:
         self.last_failure=route.current if bad else ''
         if action=='probe-now':
             self.note('手动检测 · '+(' / '.join(bad)+' 异常' if bad else '两项通过'))
+        optimizing=False
+        if (route.campus and not action and not bad and now>=self.rerank_at
+                and (not route.fixed or route.fixed==self.managed)):
+            candidates=[k for k,v in route.nodes.items() if v['state']=='ok' and self.penalty.get(k,0)<=now]
+            best=min(candidates,key=self.rank,default=route.current)
+            gain=route.nodes[best]['score']-route.nodes[route.current]['score']
+            optimizing=best!=route.current and gain>=(4 if self.managed else 0.1)
+            self.rerank_at=now+(180 if optimizing else 60)
         expiring=bool(not action and not bad and self.hold_until and now>=self.hold_until and route.fixed)
         if expiring:
             action='auto-node'
-        if not action and (not repeated or now<self.retry_after):
+        if not action and not optimizing and (not repeated or now<self.retry_after):
             self.save()
             return results
         if action=='probe-now':
@@ -261,10 +356,11 @@ class Tracker:
                 target=''
             else:
                 choices=sorted((k for k in route.nodes if k!=old),key=self.rank)
+                if optimizing:choices=[best]
                 ready=[n for n in choices if self.penalty.get(n,0)<=now]
                 # If all exits have failed, retry the least recently failed ones.
-                batch=(ready or sorted(choices,key=lambda n:self.penalty[n]))[:4]
-                with ThreadPoolExecutor(max_workers=4) as pool:
+                batch=(ready or sorted(choices,key=lambda n:self.penalty[n]))[:2 if route.campus else 4]
+                with ThreadPoolExecutor(max_workers=2 if route.campus else 4) as pool:
                     passed=list(pool.map(lambda k:route.test(k,urls),batch))
                 for name,ok in zip(batch,passed):
                     self.record(name,ok)
@@ -311,8 +407,10 @@ class Tracker:
                 return verify()
             label=route.nodes[route.current]['label']
             reason='恢复自动选择' if not target else '手动换线' if action else '连续检测失败，自动换线'
+            if optimizing:reason='校园网评分择优'
+            self.managed=target if target and not action and route.campus else ''
             self.note(reason+' · '+route.nodes[old]['label']+' → '+label)
-            self.hold_until=(time.time()+600 if target and not action else 0)
+            self.hold_until=(time.time()+600 if target and not action and not route.campus else 0)
             self.record(route.current,not failed)
             self.last_failure=''
             if self.failure_time and all(v=='ok' for v in after.values()):

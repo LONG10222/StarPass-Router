@@ -37,11 +37,12 @@ def run(args,secret=''):
     return subprocess.run(args,input=secret,text=True,check=True,capture_output=True,timeout=30).stdout
 
 
-def render(source,target,test=False):
+def render(source,target,test=False,policy=None):
+    if policy is None:policy=option("portalproxy","main.route_policy")
     http,api,dns=[port() for _ in range(3)] if test else [
         option('openclash','config.http_port','7890'),option('openclash','config.cn_port','9090'),'18753']
     run(['ruby',str(PREPARE),str(source),str(target),http,api,option('portalproxy','main.local_dns'),
-         '127.0.0.1' if test else option('portalproxy','main.listen_ip'),dns],
+         '127.0.0.1' if test else option('portalproxy','main.listen_ip'),dns,policy],
         '' if test else option('openclash','config.dashboard_password'))
     return 'http://127.0.0.1:'+http
 
@@ -78,7 +79,7 @@ def trial(folder,source):
         except subprocess.TimeoutExpired:proc.kill();proc.wait()
 
 
-def commit(files,api,proxy,valid):
+def commit(files,api,proxy,valid,finalize=None):
     saved={path:path.read_bytes() if path.exists() else None for path in files}
     def reload():
         api('/configs?force=true','PUT',{'path':str(LIVE)})
@@ -90,6 +91,7 @@ def commit(files,api,proxy,valid):
             changed.append(path)
         reload()
         if not healthy(proxy) and not healthy(proxy):raise ValueError('Verification failed')
+        if finalize:finalize()
     except Exception:
         for path in reversed(changed):
             if saved[path] is None:path.unlink(missing_ok=True)
@@ -97,6 +99,32 @@ def commit(files,api,proxy,valid):
         if LIVE in changed and valid():
             reload()
         raise
+
+
+def change_policy(policy,pid):
+    if policy not in ('campus','classic'):raise ValueError('Unknown policy')
+    from control import set_options
+    with open(ROOT/'maintenance.lock','a') as task, open('/tmp/portalproxy-features.lock','a') as features:
+        for f in (task,features):fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        path=Path(option('openclash','config.config_path'))
+        if path.resolve().parent!=Path('/etc/openclash/config') or path.is_symlink():
+            raise ValueError('Unexpected source')
+        before=path.read_bytes()
+        def valid():
+            return (pid and pid==node_route.manual_pid() and option('portalproxy','main.starpass_enabled')=='1'
+                    and str(path)==option('openclash','config.config_path') and path.read_bytes()==before
+                    and not run(['uci','changes','portalproxy']).strip())
+        if not valid():raise ValueError('Cannot switch')
+        with tempfile.TemporaryDirectory(dir='/tmp',prefix='starpass-policy-') as tmp:
+            candidate=Path(tmp)/'policy.yaml'
+            render(path,candidate,policy=policy)
+            run([CORE,'-t','-d','/etc/openclash','-f',str(candidate)])
+            api=node_route.local_api()
+            def finish():
+                if not valid() or node_route.Route(api).campus!=(policy=='campus'):
+                    raise ValueError('Policy mismatch')
+                set_options(route_policy=policy)
+            commit({LIVE:candidate.read_bytes()},api,vpn_health.proxy_address(),valid,finish)
 
 
 def source():

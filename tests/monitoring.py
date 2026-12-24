@@ -190,6 +190,44 @@ class DefaultRoute(unittest.TestCase):
         self.t.record('HK2',True)
         self.assertNotIn('HK2',self.t.penalty)
 
+    def test_campus_distinguishes_untested_and_multiple_targets(self):
+        def sample(seq):
+            return node_route.measurements({'history':[{'delay':0}],
+                    'extra':{'target':{'history':[{'delay':v} for v in seq]}}},'target')
+        self.assertEqual(sample([]),('unknown',None))
+        self.assertEqual(sample([0,0]),('unstable',None))
+        self.assertEqual(sample([0,0,0]),('failed',None))
+        self.assertEqual(sample([120,800,0,130,0]),('unstable',130))
+        self.assertEqual(sample([120,800,0,130,100]),('ok',125))
+        self.assertEqual(node_route.measurements({'history':[{'delay':80,'time':'2020-01-01T00:00:00Z'}]},''),('unknown',None))
+
+    def test_campus_weights_and_verified_switch(self):
+        self.assertEqual(node_route.points('Japan',dict(pinned=True,delay=400)),(55,15,10))
+        self.assertEqual(node_route.points('HK1',dict(pinned=False,delay=800)),(45,0,15))
+        cfg=patch('node_route.LIVE',node_route.STATE)
+        cfg.start();self.addCleanup(cfg.stop)
+        pins=patch('node_route.pinned_indices',return_value=set())
+        pins.start();self.addCleanup(pins.stop)
+        self.t.route.campus=True
+        self.t.route.refresh()
+        self.assertEqual(sorted(self.t.route.nodes,key=self.t.rank)[0],'Hong Kong')
+        self.t.adjust(self.good,None,list(vpn_health.TARGETS.values()),self.verify,lambda:True)
+        self.assertEqual(self.ops,['PUT'])
+        self.assertEqual(self.t.managed,'Hong Kong')
+        self.assertTrue(json.loads(node_route.STATE.read_text())['managed'])
+        self.assertNotIn('Hong Kong',node_route.STATE.read_text())
+
+    def test_campus_respects_a_manual_selection(self):
+        cfg=patch('node_route.LIVE',node_route.STATE)
+        cfg.start();self.addCleanup(cfg.stop)
+        pins=patch('node_route.pinned_indices',return_value=set())
+        pins.start();self.addCleanup(pins.stop)
+        self.t.route.campus=True
+        self.fixed='Other'
+        self.t.route.refresh()
+        self.t.adjust(self.good,None,list(vpn_health.TARGETS.values()),self.verify,lambda:True)
+        self.assertFalse(self.ops)
+
     def test_no_working_candidates_no_switch(self):
         self.available=False
         self.assertEqual(self.adjust('switch-node'),self.bad)

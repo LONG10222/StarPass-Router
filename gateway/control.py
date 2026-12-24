@@ -106,7 +106,7 @@ def start_openclash():
     secret=option('openclash','config.dashboard_password')
     run(['/usr/bin/ruby',str(Path(__file__).with_name('openclash_prepare.rb')),source,path,
         option('openclash','config.http_port','7890'),option('openclash','config.cn_port','9090'),
-        option('portalproxy','main.local_dns'),option('portalproxy','main.listen_ip')],input=secret)
+        option('portalproxy','main.local_dns'),option('portalproxy','main.listen_ip'),'18753',option('portalproxy','main.route_policy')],input=secret)
     run(['/etc/openclash/clash','-t','-d','/etc/openclash','-f',path],30)
     mark_manual_owner()
     instance={'command':['/etc/openclash/clash','-d','/etc/openclash','-f',path],

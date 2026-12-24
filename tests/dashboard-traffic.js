@@ -72,6 +72,14 @@ test('node controls follow the shared route and never show stale private informa
  t.render(data);
  assert.match(t.nodes['node-current'].textContent,/Hysteria2 · 83 ms/);
  assert.equal(t.nodes['auto-node'].hidden,false);
+ data.node_route.campus=true;data.node_route.managed=true;
+ data.node_route.counts={ok:6,unstable:2,failed:1,unknown:2};
+ data.node_route.top=[{label:'Japan',protocol:'Trojan',delay:90,points:[45,26.6,10],score:81.6}];
+ t.render(data);
+ assert.match(t.nodes['node-counts'].textContent,/本组 11 条.*波动 2.*待测 2/);
+ assert.match(t.nodes['campus-list'].textContent,/81.6/);
+ assert.equal(t.nodes['campus-on'].hidden,true);assert.equal(t.nodes['campus-off'].hidden,false);
+ assert.equal(t.nodes['auto-node'].hidden,true);
  data.node_route.busy=true;t.render(data);assert.equal(t.nodes['switch-node'].disabled,true);
  data.entries.shared.route='direct';t.render(data);assert.equal(t.nodes['node-panel'].hidden,true);
 });

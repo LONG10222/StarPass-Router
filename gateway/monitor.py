@@ -159,7 +159,7 @@ if __name__=='__main__':
     try:
         command=sys.argv[1] if len(sys.argv)==2 else ''
         if command=='status':result=snapshot()
-        elif command in ('switch-node','auto-node','probe-now'):result=node_route.enqueue(command)
+        elif command in ('switch-node','auto-node','probe-now','campus-on','campus-off'):result=node_route.enqueue(command)
         elif command=='sync-nodes':
             import sync_nodes
             result=sync_nodes.start()

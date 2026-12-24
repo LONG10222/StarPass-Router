@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1
+
+- Add an optional Campus group with TLS eligibility, weighted routing and a five-node shortlist.
+- Separate recent passes, intermittent results, repeated failures and missing samples by probe URL.
+- Ignore repeated client notices when counting subscription candidates.
+
 ## 0.5.0
 
 - Prefer Hysteria2 within each region and retry a known working exit when releasing a temporary selection fails.

@@ -92,3 +92,19 @@ The two charts show about one minute of traffic through the selected entry. The 
 The updater checks this repository's published `starpass-router-vX.Y.Z` releases. It verifies package digests, stages the pair and backs up settings on the router. From 0.5.0 onward, a failed in-app installation or entry check triggers an attempt to reinstall the prior local IPKs. Keep the private backups on the router. The first migration from another repository requires both published IPKs. Manual opkg installs do not launch the in-app rollback worker. Do not mix the source installer and opkg ownership.
 
 Before removing the packages, stop acceleration, turn off the active feature and remove the manual proxies from your clients. Run `opkg remove luci-app-starpass` first. Remove `xianniu-router` only if no other installation needs it. Private configuration and backups may remain on the router.
+
+## Campus policy
+
+Choose 使用校园网策略 on a running dedicated core. 切回地区优先 restores the original regional policy. Both actions reload the private profile, check the shared entry and save the setting only after verification. The subscription, LAN settings and full OpenClash service stay untouched.
+
+The Campus group accepts Trojan, Hysteria2 and explicitly TLS-enabled VMess or VLESS profiles with certificate verification enabled. It excludes unsupported custom trust options. Two eligible nodes are required. This is a configuration score. It cannot establish that an operator or its certificate pins are trustworthy.
+
+| Factor | Points |
+| --- | --- |
+| TLS configuration | 45 for certificate verification, 55 with a configured SHA-256 certificate pin |
+| Latency | 30 at zero, decreasing linearly to zero at 800 ms |
+| Region | Hong Kong 15, Japan 10, others 0 |
+
+The panel uses the last five results for the group's probe URL and takes the median of positive delays. A recent pass qualifies for the shortlist. One or two misses or a mixed history ending in a miss count as intermittent. Three to five misses with no positive sample count as repeated misses. Samples older than six minutes expire. No latency sample means unknown.
+
+Mihomo handles immediate fallback. StarPass checks the higher scoring candidate against Google and YouTube before selection, then verifies both again through the shared entry. After an automatic selection, wait at least three minutes and require a four-point gain before optimizing again. A healthy manual choice takes precedence. Two consecutive entry failures can still trigger recovery.

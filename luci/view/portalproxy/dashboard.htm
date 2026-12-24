@@ -237,10 +237,18 @@
    <div class="sp-node" data-sp="node-panel" hidden>
     <div class="sp-head"><strong data-sp="node-current"></strong><small data-sp="node-policy"></small></div>
     <div class="starpass-actions">
+     <button type="button" class="starpass-action starpass-primary" data-sp="campus-on" hidden>使用校园网策略</button>
+     <button type="button" class="starpass-action" data-sp="campus-off" hidden>切回地区优先</button>
      <button type="button" class="starpass-action" data-sp="probe-now">立即检测</button>
      <button type="button" class="starpass-action" data-sp="switch-node">换一条可用线路</button>
      <button type="button" class="starpass-action" data-sp="auto-node" hidden>恢复自动选择</button>
     </div>
+    <small data-sp="node-counts"></small>
+    <details data-sp="campus-details" hidden><summary>校园网策略 · 评分前五</summary>
+     <p>安全 55 · 延迟 30 · 地区 15。仅纳入开启 TLS 并校验证书的支持线路。证书指纹固定加 10 分，安全项最高 55 分。延迟取近五次同一目标成功样本的中位数。地区优先香港，其次日本。</p>
+     <div data-sp="campus-list" style="white-space:pre-line;line-height:1.9"></div>
+     <small>只列最近探测通过的候选。连续未通过表示最近 3 至 5 次对该目标的探测均未通过。切换策略会重载星渡专用核心。</small>
+    </details>
     <small data-sp="node-quality"></small><small data-sp="node-response" role="status"></small>
     <details><summary>最近检测与切换</summary><ol data-sp="node-history"></ol></details>
    </div>
@@ -334,7 +342,7 @@
 cbi_init();
 (function () {
  'use strict';
- L.require('starpass.dashboard_v10').then(function(dashboard) {
+ L.require('starpass.dashboard_v11').then(function(dashboard) {
   dashboard.mount(document.getElementById('cbi-portalproxy_ui'), <%=require('luci.jsonc').stringify(url('admin','services','portalproxy','dashboard_api'))%>, <%=require('luci.jsonc').stringify(token)%>);
  });
  var form = document.getElementById('starpass-form');
