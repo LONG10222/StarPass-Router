@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+- Prefer Hysteria2 within each region and retry a known working exit when releasing a temporary selection fails.
+- Test inline subscription updates on loopback before applying them. Preserve local rules and support daily refreshes.
+- Handle idle poll intervals during downloads on iStoreOS.
+- Break down traffic by device and route, with a separate row for router requests.
+- Verify the installed pair and the active proxy entry. Attempt to reinstall private recovery packages on failure.
+- Pair with xianniu-router 0.5.3 and check the selected device against the router's neighbor table.
+
 ## 0.4.4
 
 - First standalone router distribution, paired with xianniu-router 0.5.2.

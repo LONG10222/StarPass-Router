@@ -22,7 +22,7 @@ run('GET','root',{operation='install-update'});assert(#calls==1 and calls[1]:fin
 run('POST','root',{operation='switch-node'});assert(status==403 and #calls==0)
 run('PUT','root');assert(status==405 and #calls==0)
 run('POST','root',{operation='check-update; malicious',token='secret'});assert(status==400 and #calls==0)
-for _,op in ipairs({'check-update','install-update','subscriptions-refresh','switch-node','auto-node','probe-now'}) do
+for _,op in ipairs({'check-update','install-update','sync-nodes','daily-on','daily-off','subscriptions-refresh','switch-node','auto-node','probe-now'}) do
  run('POST','root',{operation=op,token='secret'});assert(#calls==1 and output.ok)
 end
 print('Dashboard API: root, method, CSRF and fixed command routing passed')

@@ -24,7 +24,7 @@ jobs:
           if-no-files-found: error
   release:
     needs: verify
-    if: github.event_name == 'push' && github.ref == 'refs/tags/starpass-router-v0.4.4'
+    if: github.event_name == 'push' && github.ref == 'refs/tags/starpass-router-v0.5.0'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -40,6 +40,6 @@ jobs:
           cd dist
           sha256sum -c SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "StarPass Router 0.4.4" \
+            --title "StarPass Router 0.5.0" \
             --notes "Install both IPKs on an opkg-based OpenWrt or iStoreOS router. See the README for setup. Bring your own compatible Mihomo core and subscription." \
-            luci-app-starpass_0.4.4_all.ipk xianniu-router_0.5.2_all.ipk SHA256SUMS
+            luci-app-starpass_0.5.0_all.ipk xianniu-router_0.5.3_all.ipk SHA256SUMS

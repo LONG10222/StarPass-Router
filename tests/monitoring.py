@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch,Mock
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'gateway'),str(ROOT/'integrations/xianniu-router/src')]
-import entry,monitor,updater,metrics,vpn_health,node_route
+import recovery,sync_nodes,entry,monitor,updater,metrics,vpn_health,node_route
 from starpass_http.policy import Route
 
 class Traffic(unittest.IsolatedAsyncioTestCase):
@@ -109,7 +109,7 @@ class Updates(unittest.TestCase):
             events.append(args)
             if args[:2]==['opkg','install']:versions['luci-app-starpass']='0.4.0'
             return Mock(returncode=0)
-        with tempfile.TemporaryDirectory() as d,patch('updater.ROOT',Path(d)),patch('updater.read',return_value={'available':True,'checked_at':updater.time.time()}),patch('updater.check',return_value=candidate),patch('updater.installed',side_effect=lambda p:versions[p]),patch('updater.request',return_value=({},b'OK')),patch('updater.validate_package'),patch('updater.write') as write,patch('updater.backup',return_value='/private/backup'),patch('updater.shutil.disk_usage',return_value=Mock(free=100000000)),patch('updater.quiesce_accelerator') as pause,patch('updater.subprocess.run',side_effect=run):
+        with patch('recovery.snapshot',return_value='local.ipk'),patch('recovery.expected_mode',return_value=None),tempfile.TemporaryDirectory() as d,patch('updater.ROOT',Path(d)),patch('updater.read',return_value={'available':True,'checked_at':updater.time.time()}),patch('updater.check',return_value=candidate),patch('updater.installed',side_effect=lambda p:versions[p]),patch('updater.request',return_value=({},b'OK')),patch('updater.validate_package'),patch('updater.write') as write,patch('updater.backup',return_value='/private/backup'),patch('updater.shutil.disk_usage',return_value=Mock(free=100000000)),patch('updater.quiesce_accelerator') as pause,patch('updater.subprocess.run',side_effect=run):
             updater.install();pause.assert_called_once();self.assertEqual(write.call_args.kwargs['phase'],'done')
             self.assertEqual(events[0][:3],['opkg','--noaction','install']);self.assertEqual(events[1][:2],['opkg','install'])
             self.assertEqual(len(events[1]),4)
@@ -159,6 +159,37 @@ class DefaultRoute(unittest.TestCase):
         self.assertNotIn('private-address',node_route.STATE.read_text())
         self.assertNotIn('Hong Kong',node_route.STATE.read_text())
         self.assertIn('外网恢复',node_route.STATE.read_text())
+    def test_expired_override_restores_last_working_route(self):
+        self.adjust()
+        self.adjust()
+        self.t.hold_until=1
+        self.verify.side_effect=[self.bad,self.good]
+        result=self.t.adjust(self.good,None,list(vpn_health.TARGETS.values()),self.verify,lambda:True)
+        self.assertEqual(result,self.good)
+        self.assertEqual(self.ops,['PUT','DELETE','PUT'])
+        self.assertEqual(self.fixed,'Hong Kong')
+        self.assertGreater(self.t.hold_until,node_route.time.time())
+
+    def test_expired_override_respects_manual_intervention(self):
+        self.adjust()
+        self.adjust()
+        self.t.hold_until=1
+        def changed():
+            self.fixed=self.name='Japan'
+            return self.bad
+        self.t.adjust(self.good,None,list(vpn_health.TARGETS.values()),changed,lambda:True)
+        self.assertEqual(self.fixed,'Japan')
+        self.assertEqual(self.ops,['PUT','DELETE'])
+
+    def test_protocol_is_secondary_to_region_and_failed_nodes_cool_down(self):
+        self.t.route.nodes['HK2']={'protocol':'Hysteria2','delay':100}
+        self.t.route.nodes['Japan']['protocol']='Hysteria2'
+        self.assertEqual(sorted(self.t.route.nodes,key=self.t.rank)[:3],['HK2','Hong Kong','Japan'])
+        self.t.record('HK2',False)
+        self.assertGreater(self.t.penalty['HK2'],node_route.time.time())
+        self.t.record('HK2',True)
+        self.assertNotIn('HK2',self.t.penalty)
+
     def test_no_working_candidates_no_switch(self):
         self.available=False
         self.assertEqual(self.adjust('switch-node'),self.bad)
@@ -195,6 +226,47 @@ class DefaultRoute(unittest.TestCase):
             self.assertEqual(node_route.pending(17),'switch-node')
             self.assertIsNone(node_route.pending(17))
             with self.assertRaises(ValueError):node_route.enqueue('another-command')
+
+class Maintenance(unittest.TestCase):
+    def test_local_ipk_recovery_after_failed_entry(self):
+        versions=Mock(side_effect=['0.4.4','0.5.0','0.4.4'])
+        with patch('recovery.snapshot',return_value='old.ipk'),patch('recovery.expected_mode',return_value='starpass'),patch('recovery.subprocess.run') as run,patch('recovery.check_ready',side_effect=[RuntimeError(),None]):
+            self.assertFalse(recovery.replace(['new.ipk'],{'luci-app-starpass':'0.5.0'},'/private',versions,Mock()))
+            self.assertEqual(run.call_args.args[0],['opkg','--force-downgrade','--force-reinstall','install','old.ipk'])
+
+    def test_live_subscription_rollback(self):
+        with tempfile.TemporaryDirectory() as folder:
+            live,game=Path(folder)/'live',Path(folder)/'game'
+            live.write_bytes(b'good')
+            api=Mock()
+            with patch.object(sync_nodes,'LIVE',live),patch('sync_nodes.healthy',return_value=False):
+                with self.assertRaises(ValueError):
+                    sync_nodes.commit({live:b'bad',game:b'bad'},api,'proxy',lambda:True)
+            self.assertEqual(live.read_bytes(),b'good')
+            self.assertFalse(game.exists())
+            self.assertEqual(api.call_count,2)
+
+    def test_replacement_pid_does_not_receive_subscription(self):
+        with tempfile.TemporaryDirectory() as folder:
+            live=Path(folder)/'live'
+            api=Mock()
+            with self.assertRaises(ValueError):
+                sync_nodes.commit({live:b'new'},api,'proxy',lambda:False)
+            self.assertFalse(live.exists())
+            api.assert_not_called()
+
+    def test_mac_reassignment(self):
+        with patch.object(Path,'read_text',return_value='Header\n192.168.50.3 0x1 0x2 02:00:00:00:00:03 * br-lan'):
+            self.assertTrue(entry.device_matches('192.168.50.3','02-00-00-00-00-03'))
+            self.assertFalse(entry.device_matches('192.168.50.3','02-00-00-00-00-04'))
+
+    def test_device_totals_split_routes(self):
+        m=metrics.Meter()
+        m.device('192.168.50.30','direct','download',100)
+        m.device('192.168.50.30','socks','download',200)
+        m.previous-=1
+        m.sample()
+        self.assertEqual(sorted(r['download'] for r in m.sample()['devices']),[100,200])
 
 class VpnHealth(unittest.TestCase):
     def test_closed_proxy_does_not_run_internet_checks(self):

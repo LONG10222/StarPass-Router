@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """Install paired official router IPKs after bounded, verified staging."""
+import recovery
 import fcntl,hashlib,io,json,os,re,shutil,subprocess,sys,tarfile,tempfile,time
 from pathlib import Path,PurePosixPath
 from net import request
@@ -131,6 +132,8 @@ def install():
     # Re-fetch metadata: never accept URLs, versions, or shell arguments from LuCI.
     candidate=check()
     if not candidate.get('available'):return candidate
+    if old.get('target') and old['target']!=candidate['target']:
+        raise ValueError('Release changed, check again')
     for package in PACKAGES:
         target=candidate['packages'][package]['version'];current=installed(package)
         if version(current) and version(target)<version(current):raise ValueError('Dependency downgrade refused')
@@ -147,10 +150,10 @@ def install():
         subprocess.run(['opkg','--noaction','install']+paths,check=True,capture_output=True,timeout=60)
         quiesce_accelerator()  # Active paid sessions confirm stop and account pause.
         location=backup()
-        write(phase='installing',message='备份完成，正在安装；代理连接可能短暂中断',backup=location)
-        subprocess.run(['opkg','install']+paths,check=True,capture_output=True,timeout=180)
-        for package in PACKAGES:
-            if installed(package)!=candidate['packages'][package]['version']:raise ValueError('Installed version did not match')
+        write(phase='installing',message='已备份，正在安装并检查入口，连接可能短暂中断',backup=location)
+        targets={name:candidate['packages'][name]['version'] for name in PACKAGES}
+        if not recovery.replace(paths,targets,location,installed,validate_package):
+            return write(phase='error',message='升级未通过验收，已恢复旧版并重新检查入口',available=False)
         write(phase='done',message='更新已安装，配置已保留；请刷新页面',available=False)
     finally:shutil.rmtree(stage,ignore_errors=True)
 
@@ -161,7 +164,12 @@ def worker(command):
         except BlockingIOError:return
         try:
             if command=='check':check()
-            elif command=='install':install()
+            elif command=='install':
+                with open(ROOT.parent/'maintenance.lock','a') as maintenance:
+                    try:fcntl.flock(maintenance,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        return write(phase='error',message='节点更新正在运行，请稍后再试')
+                    install()
             else:raise ValueError('Invalid action')
         except Exception:
             phase=read().get('phase')

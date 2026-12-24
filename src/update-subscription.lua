@@ -47,7 +47,8 @@ local function capture(work,seconds,receive)
             assert(n.sysinfo().uptime<deadline, 'Subscription operation timed out')
             if not eof then
                 local count,err=n.poll({{fd=reader,events=n.poll_flags('in','hup','err')}},200)
-                assert(count or err==n.const.EINTR, 'Subscription pipe poll failed')
+                -- A normal poll timeout on iStoreOS returns false with no errno.
+                assert(count or (count==false and err==nil) or err==n.const.EINTR, 'Subscription pipe poll failed')
                 if count and count>0 then
                     local chunk,read_error=reader:read(8192)
                     if chunk=='' then eof=true

@@ -7,6 +7,7 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
+from . import __version__
 
 from .runtime import Service
 from .control import APIError
@@ -73,7 +74,7 @@ def main():
             args.http_host, args.http_port))
     except APIError as error:
         if args.status_file:
-            Path(args.status_file).write_text(json.dumps({'running':False,'version':'0.4.4',
+            Path(args.status_file).write_text(json.dumps({'running':False,'version':__version__,
                 'start_error_code':error.code,'message':error.user_message,
                 'login_required':error.code in (400009,400010,400011,400024,400065)}))
         raise SystemExit(1)

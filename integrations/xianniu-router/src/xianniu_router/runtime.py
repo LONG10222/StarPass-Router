@@ -9,6 +9,7 @@ import socket
 import struct
 import time
 from pathlib import Path
+from . import __version__
 
 from .control import refresh, start_session, stop_session, APIError
 from .dns import AddressBook
@@ -434,10 +435,10 @@ class Service:
     async def status(self):
         while True:
             if self.status_file:
-                row = {'running': True, 'version': '0.4.4', 'experimental': True, 'ipv4_only': True,
+                row = {'running': True, 'version': __version__, 'experimental': True, 'ipv4_only': True,
                        'routing_active': self.routing_active,
                        'last_refresh': self.last_refresh, 'refresh_ok': self.refresh_ok,
-                       'devices': self.config.get('devices', []), 'counters': self.counters}
+                       'devices': self.config.get('devices', []), 'device_mac':self.config.get('active_device_mac',''), 'counters': self.counters}
                 row['game_id'] = self.config.get('game_id')
                 row['profile'] = {k: self.config.get('profile', {}).get(k) for k in ('area_id', 'line_id', 'isp_type')}
                 row['node'] = {k:self.config.get('node',{}).get(k) for k in ('host','port')}
@@ -446,7 +447,7 @@ class Service:
                 row['http_proxy'] = self.http_proxy.status() if self.http_proxy else {'running': False}
                 temporary = self.status_file.with_suffix('.tmp')
                 temporary.write_text(json.dumps(row))
-                os.chmod(temporary, 0o644)
+                os.chmod(temporary, 0o600)
                 os.replace(temporary, self.status_file)
             await asyncio.sleep(5)
 

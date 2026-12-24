@@ -135,6 +135,17 @@ def snapshot():
         stamp=value.get('updated_at',0)
         fresh=isinstance(stamp,(int,float)) and -5<=time.time()-stamp<=5
         entries[kind]={'fresh':fresh,'route':value.get('route','direct'),'traffic':value.get('traffic',{}) if fresh else {}}
+    notes={}
+    for row in read_json(NATIVE_PREFERENCES).get('devices',{}).values():
+        if isinstance(row,dict) and row.get('last_ip'):
+            notes[row['last_ip']]=clean_title(row.get('note',''))
+    for entry in entries.values():
+        for item in entry['traffic'].get('devices',[]):
+            item['note']=notes.get(item['address'],'')
+    sync=read_json(Path('/tmp/portalproxy/sync.json'),4096)
+    sync['daily']=option('portalproxy','main.sync_daily')=='1'
+    if sync.get('phase')=='running' and time.time()-sync.get('at',0)>240:
+        sync.update(phase='error',message='更新未完成，请检查网络后重试')
     route=read_json(node_route.STATE,16384)
     if (not entries['shared']['fresh'] or entries['shared']['route']!='starpass'
             or not isinstance(route.get('at'),(int,float)) or abs(time.time()-route['at'])>35):
@@ -142,13 +153,22 @@ def snapshot():
     route.pop('pid',None)
     from updater import status
     return {'now':int(time.time()),'subscriptions':rows,'entries':entries,'accelerator':accelerator_snapshot(),
-            'node_route':route,'vpn_health':read_json(VPN_HEALTH_STATUS,4096),'update':status()}
+            'sync':sync,'node_route':route,'vpn_health':read_json(VPN_HEALTH_STATUS,4096),'update':status()}
 
 if __name__=='__main__':
     try:
         command=sys.argv[1] if len(sys.argv)==2 else ''
         if command=='status':result=snapshot()
         elif command in ('switch-node','auto-node','probe-now'):result=node_route.enqueue(command)
+        elif command=='sync-nodes':
+            import sync_nodes
+            result=sync_nodes.start()
+        elif command in ('daily-on','daily-off'):
+            if subprocess.check_output(['uci','changes','portalproxy']).strip():
+                raise ValueError('Unsaved changes')
+            from control import set_options
+            set_options(sync_daily=int(command=='daily-on'))
+            result={'ok':True}
         elif command=='subscriptions-refresh':result=refresh()
         elif command=='start-refresh':
             subprocess.Popen([sys.executable,str(Path(__file__).resolve()),'subscriptions-refresh'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)

@@ -279,7 +279,7 @@ function accelerator() {
 
     var panel = E('div', { 'class': 'xn' }, [
         E('style', {}, '.xn{max-width:1200px}.xn-section{padding:18px;margin:14px 0;border:1px solid var(--border-color-medium,#d9dde4);border-radius:12px}.xn-cards,.xn-library{display:grid;gap:12px}.xn-cards{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}.xn-library{grid-template-columns:repeat(auto-fill,minmax(135px,1fr));margin:16px 0}.xn-device,.xn-game{background:var(--background-color-high,#fff);color:inherit;border:1px solid var(--border-color-medium,#d9dde4);border-radius:10px;padding:14px;text-align:left;cursor:pointer}.xn-device small{display:block;margin-top:6px;opacity:.75}.xn-selected{border:2px solid #287be6}.xn-game{display:flex;align-items:center;gap:10px}.xn-game img,.xn-placeholder{width:42px;height:42px;border-radius:8px;object-fit:cover;flex-shrink:0}.xn-game span{overflow-wrap:anywhere}.xn-tabs,.xn-actions{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}.xn-tabs [aria-pressed=true]{background:#287be6;color:white}.xn input[type=search]{width:min(100%,460px)}.xn select{max-width:100%;margin:8px}.xn summary{cursor:pointer;padding:8px 0}.xn-note{opacity:.8;line-height:1.7}.xn table{overflow-wrap:anywhere}'),
-        E('h2', {}, '鲜牛游戏加速 · 0.5.2'),
+        E('h2', {}, '鲜牛游戏加速 · 0.5.3'),
         E('div', { 'class': 'xn-section' }, [account, membership, E('div', { 'class': 'xn-actions' }, [
             button('刷新账号状态', function() { return refresh().then(function() { message.textContent = '鲜牛登录状态已刷新'; }); }, ''),
             button('刷新剩余时长', function() { return refreshMember(false); }, ''),

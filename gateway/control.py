@@ -180,7 +180,14 @@ if __name__=='__main__':
     choices=('game-on','game-off','starpass-on','starpass-off','pause-accelerator','sync','entry-enable')
     if len(sys.argv)!=2 or sys.argv[1] not in choices:raise SystemExit(2)
     with open('/tmp/portalproxy-features.lock','a') as f:
-        fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        # A brief gateway sync must not make a user action fail.
+        for attempt in range(41):
+            try:
+                fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if attempt==40:raise SystemExit('Feature change in progress')
+                time.sleep(.05)
         try:action(sys.argv[1])
         except Exception:
             # Never print provider paths, node credentials or API payloads.

@@ -28,6 +28,7 @@ def request(url,limit=1024*1024,headers=None,head=False,redirects=0,allowed=None
         if response.status in (301,302,303,307,308) and redirects and allowed:
             location=response.getheader('Location','')
             return request(location,limit,headers,head,redirects-1,allowed)
+        if response.status in (401,403):raise PermissionError('Authorization refused')
         if response.status!=200:raise ValueError('HTTPS request failed')
         result=dict(response.getheaders())
         if head:return {k.lower():v for k,v in result.items()},b''

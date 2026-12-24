@@ -4,7 +4,7 @@ import argparse,asyncio,contextvars,ipaddress,json,os,signal,socket,struct,subpr
 from pathlib import Path
 sys.path.insert(0,'/usr/lib/xianniu-router')
 from starpass_http.proxy import ProxyServer,MAX_HEADER_BYTES
-from metrics import MeteredProxy
+from metrics import MeteredProxy,select_route
 from starpass_http.policy import Route,destination,DestinationDenied,ResolutionFailed
 from xianniu_router.dns import resolve_real
 
@@ -25,6 +25,22 @@ def service_running(name):
     except (ValueError,OSError,subprocess.TimeoutExpired):return None
 
 
+def device_matches(ip,mac):
+    # Stale DHCP leases must not pass the paid session to a different device.
+    try:
+        ipaddress.IPv4Address(ip)
+    except ValueError:return False
+    if not mac:return True
+    normalize=lambda v:str(v).replace(':','').replace('-','').lower()
+    try:
+        for row in Path('/proc/net/arp').read_text().splitlines()[1:]:
+            parts=row.split()
+            if len(parts)>=4 and parts[0]==ip and parts[2]=='0x2':
+                return normalize(parts[3])==normalize(mac)
+    except OSError:pass
+    return True
+
+
 class RouterState:
     def __init__(self,kind):
         self.kind=kind;self.snapshot=('direct',None,'');self.last=0;self.lock=threading.Lock()
@@ -40,7 +56,8 @@ class RouterState:
             except (OSError,ValueError):d={}
             devices=d.get('devices')
             if (d.get('running') and isinstance(devices,list) and len(devices)==1
-                    and isinstance(devices[0],str) and service_running('xianniu-router')):
+                    and isinstance(devices[0],str) and device_matches(devices[0],d.get('device_mac'))
+                    and service_running('xianniu-router')):
                 return ('socks',('127.0.0.1',10889),'',devices[0])
         elif option('portalproxy','main.starpass_enabled','0')=='1':
             if option('openclash','config.enable')=='1' and service_running('openclash'):
@@ -72,6 +89,7 @@ class SwitchingCore:
         if selected[0]=='socks' and (len(snapshot)!=4 or client!=snapshot[3]):
             selected=('direct',None,'')
         self.selected.set(selected)
+        select_route(selected[0])
         return selected[1] or ('127.0.0.1',1)
     async def release(self):pass
     async def open_connection(self,host,port):

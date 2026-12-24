@@ -175,6 +175,7 @@ function renderRoute(route,shared) {
  if(panel.hidden){waitingUntil=0;return;}
  text('node-current','默认线路 · '+node.label+' · '+node.protocol+(node.delay?' · '+node.delay+' ms':''));
  text('node-policy',route.fixed?'优先使用此节点 · 故障时仍会换线':'自动选择 · 香港 → 日本 → 其他');
+ text('node-quality',route.checks?'近期双站通过 '+route.successes+'/'+route.checks+' · 冷却中 '+route.cooling+' 条 · 同地区优先 Hysteria2':'');
  var events=Array.isArray(route.events)?route.events:[];
  if(events.length&&events[0].at>=requestAt&&route.at>=requestAt)waitingUntil=0;
  var pending=waitingUntil>Date.now();
@@ -192,6 +193,22 @@ function renderRoute(route,shared) {
  });
  if(!events.length)list.textContent='本次运行尚无切换记录';
  lastHistory=key;
+}
+var daily=false;
+function renderDevices(traffic,now){
+ var panel=fieldNode('devices');
+ if(!panel||!panel.replaceChildren)return;
+ panel.replaceChildren();
+ var rows=Array.isArray(traffic.devices)?traffic.devices:[];
+ var labels={local:'局域网',direct:'默认直连',starpass:'星渡',socks:'鲜牛入口',game:'游戏共享',router:'路由器自检与本机'};
+ rows.slice(0,12).forEach(function(row){
+  var line=document.createElement('div'),title=document.createElement('strong'),details=document.createElement('small');
+  title.textContent=(row.route==='router'?'':(row.note?row.note+' · ':'')+row.address+' · ')+(labels[row.route]||'未知');
+  var age=Number.isFinite(row.last_reply)?Math.max(0,Math.round(now-row.last_reply)):null;
+  details.textContent='↑ '+bytes(row.upload)+'　↓ '+bytes(row.download)+'　'+(age===null?'等待入口响应':age<5?'刚刚响应':(age<60?age+' 秒前':date(row.last_reply)));
+  line.append(title,details);panel.append(line);
+ });
+ if(!rows.length)panel.textContent='等待设备连接';
 }
 function render(data) {
  var error=fieldNode('api-error');if(error){error.hidden=true;error.textContent='';}
@@ -228,7 +245,14 @@ function render(data) {
  text('traffic-route',entry.fresh?'当前出口：'+(routes[entry.route]||'未知'):'入口状态暂不可用');
  text('traffic-time',entry.fresh?(kind==='accelerator'?'加速入口':'共享入口')+' · '+new Date().toLocaleTimeString():'');
  text('traffic-status',!entry.fresh?'入口状态暂不可用，正在重试':traffic.bytes?'最近 60 秒 · 仅统计此入口流量，累计值从入口启动时计算。':'等待入口统计');
+ renderDevices(traffic,data.now);
  renderSubscriptions(data.subscriptions||[]);
+ var sync=data.sync||{},toggle=fieldNode('daily-toggle'),syncButton=fieldNode('sync-nodes');
+ daily=!!sync.daily;
+ if(toggle){toggle.textContent=daily?'每日更新已开 · 关闭':'开启每日更新';toggle.disabled=busy;}
+ if(syncButton)syncButton.disabled=busy||sync.phase==='running'||!shared.fresh||shared.route!=='starpass';
+ text('sync-status',(sync.message||'更新前会单独测试新节点')+(sync.count?' · '+sync.count+' 个候选':'')+(sync.at?' · '+date(sync.at):''));
+ var syncStatus=fieldNode('sync-status');if(syncStatus)syncStatus.dataset.state=sync.phase||'idle';
  var u=data.update||{};text('version',u.current||'未知');
  var message=u.message||'';
  if(u.target)message+=' · '+u.target;
@@ -245,7 +269,7 @@ async function refresh() {
  try{render(await call());}
  catch(e){
   previousTraffic=previousNative=lastNativeReply=null;
-  historyRates=[];plot(null,0);
+  historyRates=[];plot(null,0);renderDevices({},0);
   serviceSummary({},{});renderVpnHealth({},NaN,{});renderRoute({},{});
   nativeEvidence({}, {}, performance.now());
   text('feature-status','服务状态暂不可用。');
@@ -269,6 +293,18 @@ return baseclass.extend({
  mount:function(node,url,csrf){
   if(refreshIntegratedMenu())return;
   root=node;api=url;token=csrf;
+  ['daily-toggle','sync-nodes'].forEach(function(id){
+   var button=fieldNode(id);if(!button||!button.addEventListener)return;
+   button.addEventListener('click',async function(){
+    if(busy)return;
+    busy=true;button.disabled=true;
+    try{
+     await call(id==='daily-toggle'?(daily?'daily-off':'daily-on'):id);
+     text('sync-status','请求已提交…');
+    }catch(e){text('sync-status',e.message);}
+    finally{busy=false;button.disabled=false;}
+   });
+  });
   ['check-update','install-update','subscriptions-refresh'].forEach(function(operation){
    var button=root.querySelector('[data-sp="'+operation+'"]');if(!button)return;
    button.addEventListener('click',async function(){

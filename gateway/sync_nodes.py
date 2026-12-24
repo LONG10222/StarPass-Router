@@ -1,0 +1,168 @@
+"""Validate a saved subscription off-line from the live entry before committing it."""
+import fcntl,json,os,socket,subprocess,sys,tempfile,time,ssl
+from pathlib import Path
+import monitor,node_route,vpn_health,net
+from entry import option
+
+ROOT=Path('/tmp/portalproxy')
+STATUS=ROOT/'sync.json'
+PREPARE=Path(__file__).with_name('openclash_prepare.rb')
+LIVE=Path('/etc/portalproxy/openclash-manual.yaml')
+GAME=Path('/etc/portalproxy/providers/subscription.yaml')
+CORE='/etc/openclash/clash'
+
+
+def state(phase,message,**fields):
+    monitor.save(STATUS,dict(phase=phase,message=message,at=int(time.time()),**fields))
+
+
+def atomic(path,data):
+    with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as f:
+        try:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+            os.replace(f.name,path)
+        finally:
+            Path(f.name).unlink(missing_ok=True)
+
+
+def port():
+    with socket.socket() as s:
+        s.bind(('127.0.0.1',0))
+        return str(s.getsockname()[1])
+
+
+def run(args,secret=''):
+    return subprocess.run(args,input=secret,text=True,check=True,capture_output=True,timeout=30).stdout
+
+
+def render(source,target,test=False):
+    http,api,dns=[port() for _ in range(3)] if test else [
+        option('openclash','config.http_port','7890'),option('openclash','config.cn_port','9090'),'18753']
+    run(['ruby',str(PREPARE),str(source),str(target),http,api,option('portalproxy','main.local_dns'),
+         '127.0.0.1' if test else option('portalproxy','main.listen_ip'),dns],
+        '' if test else option('openclash','config.dashboard_password'))
+    return 'http://127.0.0.1:'+http
+
+
+def healthy(proxy):
+    return vpn_health.verify(proxy)==dict.fromkeys(vpn_health.TARGETS,'ok')
+
+
+def trial(folder,source):
+    test=folder/'trial.yaml'
+    proxy=render(source,test,True)
+    for name in ['Country.mmdb','GeoSite.dat','GeoIP.dat','ASN.mmdb']:
+        file=Path('/etc/openclash')/name
+        if file.is_file():(folder/name).symlink_to(file)
+    args=[CORE,'-d',str(folder),'-f',str(test)]
+    env=dict(os.environ,SAFE_PATHS=str(folder)+':/etc/openclash')
+    subprocess.run(args+['-t'],env=env,capture_output=True,timeout=30,check=True)
+    proc=subprocess.Popen(args,env=env,group=65534,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(30):
+            if proc.poll() is not None:raise ValueError('Trial startup')
+            time.sleep(.5)
+            try:
+                with socket.create_connection(('127.0.0.1',int(proxy.rsplit(':',1)[1])),.3):break
+            except OSError:continue
+        else:raise ValueError('Trial listen')
+        for _ in range(3):
+            if healthy(proxy) and proc.poll() is None:return
+            time.sleep(1)
+        raise ValueError('Trial failed')
+    finally:
+        proc.terminate()
+        try:proc.wait(5)
+        except subprocess.TimeoutExpired:proc.kill();proc.wait()
+
+
+def commit(files,api,proxy,valid):
+    saved={path:path.read_bytes() if path.exists() else None for path in files}
+    def reload():
+        api('/configs?force=true','PUT',{'path':str(LIVE)})
+    if not valid():raise ValueError('Changed profile')
+    changed=[]
+    try:
+        for path,data in files.items():
+            atomic(path,data)
+            changed.append(path)
+        reload()
+        if not healthy(proxy) and not healthy(proxy):raise ValueError('Verification failed')
+    except Exception:
+        for path in reversed(changed):
+            if saved[path] is None:path.unlink(missing_ok=True)
+            else:atomic(path,saved[path])
+        if LIVE in changed and valid():
+            reload()
+        raise
+
+
+def source():
+    rows=[row for row in monitor.sources() if row['starpass']]
+    if len(rows)!=1:raise ValueError('Ambiguous source')
+    return rows[0]
+
+
+def update(dry=False):
+    pid=node_route.manual_pid()
+    if not pid or option('portalproxy','main.starpass_enabled')!='1':
+        return state('error','请先开启星渡专用核心')
+    row=source()
+    path=Path(option('openclash','config.config_path'))
+    if path.resolve().parent!=Path('/etc/openclash/config') or path.is_symlink():
+        raise ValueError('Unexpected source')
+    before=path.read_bytes()
+    state('running','正在下载订阅并检查节点')
+    _,body=net.request(row['url'],headers={'User-Agent':row['agent']},limit=5*1024*1024)
+    with tempfile.TemporaryDirectory(dir='/tmp',prefix='starpass-sync-') as tmp:
+        folder=Path(tmp)
+        raw=folder/'raw.yaml'
+        raw.write_bytes(body)
+        candidate=folder/'candidate.yaml'
+        info=json.loads(run(['ruby',str(PREPARE.with_name('merge_nodes.rb')),str(path),str(raw),str(candidate)]))
+        if not dry and not info['changed'] and (not row['game'] or (GAME.exists() and GAME.read_bytes()==before)):
+            return state('ok','节点没有变化',count=info['count'])
+        state('running','正在独立验证 Google 和 YouTube')
+        trial(folder,candidate)
+        if dry:return state('ok','候选节点验证通过，未替换配置',count=info['count'])
+        with open('/tmp/portalproxy-features.lock','a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            def valid():
+                return (node_route.manual_pid()==pid and option('portalproxy','main.starpass_enabled')=='1'
+                        and option('openclash','config.config_path')==str(path) and source()==row)
+            if not valid() or path.read_bytes()!=before:raise ValueError('Configuration changed')
+            manual=folder/'live.yaml'
+            render(candidate,manual)
+            files={path:candidate.read_bytes(),LIVE:manual.read_bytes()}
+            if row['game']:files[GAME]=files[path]
+            proxy=vpn_health.proxy_address()
+            state('running','正在应用并复测实际入口')
+            commit(files,node_route.local_api(),proxy,valid)
+            state('ok','节点已更新，实际入口双站复测通过',count=info['count'])
+
+
+def start(auto=False):
+    if auto and option('portalproxy','main.sync_daily')!='1':return
+    old=monitor.read_json(STATUS)
+    age=time.time()-old.get('at',0)
+    if 0<=age<(86400 if auto else 30) or (old.get('phase')=='running' and 0<=age<240):
+        return {'ok':False,'error':'更新正在进行或间隔不足 30 秒'}
+    subprocess.Popen([sys.executable,str(Path(__file__).resolve()),'run'],start_new_session=True,
+                     stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    return {'ok':True}
+
+
+if __name__=='__main__':
+    os.umask(0o077)
+    ROOT.mkdir(exist_ok=True,mode=0o700,parents=True)
+    with open(ROOT/'maintenance.lock','a') as f:
+        try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:sys.exit(1)
+        try:update('--test' in sys.argv)
+        except PermissionError:state('error','订阅授权失败，请检查或替换链接')
+        except ssl.SSLError:state('error','订阅 HTTPS 证书或握手失败')
+        except TimeoutError:state('error','订阅请求超时，请检查网络')
+        except OSError:state('error','下载或切换失败，请检查 DNS、网络和服务状态')
+        except Exception:state('error','节点格式、核心或双站验证未通过，请检查原线路')

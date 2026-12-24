@@ -16,6 +16,10 @@ The first tab is Game, the second is Accelerator and the third is StarPass. Sele
 | 换一条可用线路 | Test alternatives and try another route |
 | 恢复自动选择 | Release the preferred node |
 | 最近检测与切换 | Show the last eight events for this session |
+| 验证并更新节点 | Test and apply the selected subscription |
+| 开启每日更新 | Enable daily refresh while the dedicated core is running |
+| 刷新用量 | Refresh usage counters only |
+| 最近设备 | View recent clients by entry route |
 | 检查更新 / 一键安装更新 | Check for a release / Install the package pair |
 
 ## A typical home setup
@@ -51,7 +55,15 @@ If OpenClash is stopped, StarPass starts a dedicated manual instance with a sepa
 
 The dedicated rule-mode core can use a default MATCH fallback group. For eligible static selectors, node names determine the order of Hong Kong, Japan and remaining regions. The panel displays a region, group position, protocol and the latest core probe delay. A site-specific rule can take a different path.
 
-Google and YouTube checks run over HTTPS through the shared entry. Each must return 204. A healthy entry is checked about once per minute. Failures retry after about 15 seconds. After two failed checks on the same managed route, StarPass tests up to four alternative nodes per round. A new selection must pass the shared-entry check or StarPass attempts to restore the previous selection. Automatic overrides return to core selection after about ten minutes. Other groups retain their own policies.
+Google and YouTube checks run over HTTPS through the shared entry. Each must return 204. A healthy entry is checked about once per minute. Failures retry after about 15 seconds. After two failed checks on the same managed route, StarPass tests up to four alternative nodes per round. A new selection must pass the shared-entry check or StarPass attempts to restore the previous selection. After about ten minutes a healthy temporary selection tries to return to automatic mode. A failed return check triggers an attempt to restore the previous selection. Failed candidates cool down for two minutes unless every alternative has failed. Within each region, Hysteria2 takes priority, followed by recent success rate and delay. Other groups retain their own policies.
+
+## Subscription refresh
+
+Use the dedicated StarPass core with one matching HTTPS subscription. The importer supports inline Trojan, Hysteria2, VLESS, VMess and Shadowsocks nodes. It preserves local DNS and routing rules. Profiles using external providers, incompatible groups or unsupported node options require manual review. The download must fit in 5 MiB. A 401 or 403 response requires a subscription check with your provider.
+
+Daily refresh is opt-in. It runs at the next regular health check when due, including after a reboot. Applying a change can reconnect active sessions. If Game uses the same source, its cache is replaced alongside the profile. A successful validation confirms the tested path, not every node or app.
+
+The device panel shows the last twelve device and route combinations. Totals start with the entry process and may include HTTP handshake bytes. Requests originating from the router address are listed separately. A device note follows the last known address and does not authenticate the client.
 
 ## Troubleshooting
 
@@ -77,6 +89,6 @@ The two charts show about one minute of traffic through the selected entry. The 
 
 ## Upgrades and removal
 
-The updater checks this repository's published `starpass-router-vX.Y.Z` releases. It verifies package digests, stages the pair and backs up settings on the router. A source install or a build from a different repository needs a manual package migration. Do not mix the source installer and opkg ownership.
+The updater checks this repository's published `starpass-router-vX.Y.Z` releases. It verifies package digests, stages the pair and backs up settings on the router. From 0.5.0 onward, a failed in-app installation or entry check triggers an attempt to reinstall the prior local IPKs. Keep the private backups on the router. The first migration from another repository requires both published IPKs. Manual opkg installs do not launch the in-app rollback worker. Do not mix the source installer and opkg ownership.
 
 Before removing the packages, stop acceleration, turn off the active feature and remove the manual proxies from your clients. Run `opkg remove luci-app-starpass` first. Remove `xianniu-router` only if no other installation needs it. Private configuration and backups may remain on the router.

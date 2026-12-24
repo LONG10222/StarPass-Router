@@ -36,7 +36,7 @@ def local_api():
     def request(path, method='GET', data=None):
         host = str(ip)
         # Bind to the same local address. No proxy environment or redirects.
-        conn = HTTPConnection(host, port, timeout=5, source_address=(host,0))
+        conn = HTTPConnection(host, port, timeout=30 if path.startswith("/configs?") else 5, source_address=(host,0))
         try:
             headers = {'Content-Type':'application/json'}
             if secret:
@@ -153,7 +153,8 @@ class Tracker:
         self.pid=None
         self.events=[]
         self.route=None
-        self.cursor=0
+        self.penalty={}
+        self.samples={}
         self.last_failure=''
         self.failure_time=0
         self.retry_after=0
@@ -161,6 +162,21 @@ class Tracker:
         self.message=''
         self.hold_until=0
         self.changed=False
+
+    def record(self,name,ok):
+        # Ten recent observations per node, never persisted with provider names.
+        self.samples[name]=(self.samples.get(name,[])+[bool(ok)])[-10:]
+        if ok:
+            self.penalty.pop(name,None)
+        else:
+            self.penalty[name]=time.time()+120
+
+    def rank(self,name):
+        item=self.route.nodes[name]
+        recent=self.samples.get(name,[])
+        return (('香港','日本','其他地区').index(region(name)),
+                item['protocol'].lower() not in ('hysteria2','hy2'),
+                -(sum(recent)+1)/(len(recent)+2),item['delay'] or 60001)
 
     def note(self,message):
         self.message=message
@@ -170,7 +186,10 @@ class Tracker:
         data={'at':int(time.time()),'pid':self.pid,'events':self.events,
               'busy':busy,'message':self.message}
         if self.route:
-            data.update(node=self.route.nodes[self.route.current],fixed=bool(self.route.fixed))
+            recent=self.samples.get(self.route.current,[])
+            data.update(node=self.route.nodes[self.route.current],fixed=bool(self.route.fixed),
+                        successes=sum(recent),checks=len(recent),
+                        cooling=sum(until>time.time() for until in self.penalty.values()))
         tmp=STATE.with_suffix('.tmp')
         tmp.write_text(json.dumps(data,ensure_ascii=False))
         tmp.chmod(0o600)
@@ -191,6 +210,9 @@ class Tracker:
             else:
                 before=self.route.current if self.route else None
                 self.route=Route(local_api())
+                for mapping in (self.samples,self.penalty):
+                    for name in list(mapping):
+                        if name not in self.route.nodes:del mapping[name]
                 if before and before!=self.route.current:
                     self.changed=True
                     self.hold_until=0
@@ -208,6 +230,8 @@ class Tracker:
             return results
         now=time.time()
         bad=[k for k,v in results.items() if v!='ok']
+        # A single failed sample must not trigger a switch.
+        self.record(route.current,not bad)
         if not bad and self.failure_time:
             self.note('外网恢复 · 用时 %d 秒'%max(0,now-self.failure_time))
             self.failure_time=0
@@ -218,7 +242,8 @@ class Tracker:
         self.last_failure=route.current if bad else ''
         if action=='probe-now':
             self.note('手动检测 · '+(' / '.join(bad)+' 异常' if bad else '两项通过'))
-        if not action and self.hold_until and now>=self.hold_until and route.fixed:
+        expiring=bool(not action and not bad and self.hold_until and now>=self.hold_until and route.fixed)
+        if expiring:
             action='auto-node'
         if not action and (not repeated or now<self.retry_after):
             self.save()
@@ -226,7 +251,7 @@ class Tracker:
         if action=='probe-now':
             self.save()
             return results
-        self.retry_after=now+60
+        self.retry_after=now+15
         self.save(True)
         old,old_pin=route.current,route.fixed
         target=None
@@ -235,16 +260,17 @@ class Tracker:
             if action=='auto-node':
                 target=''
             else:
-                choices=sorted((k for k in route.nodes if k!=old),
-                               key=lambda k:('香港','日本','其他地区').index(region(k)))
-                start=self.cursor%len(choices)
-                batch=(choices[start:]+choices[:start])[:4]
+                choices=sorted((k for k in route.nodes if k!=old),key=self.rank)
+                ready=[n for n in choices if self.penalty.get(n,0)<=now]
+                # If all exits have failed, retry the least recently failed ones.
+                batch=(ready or sorted(choices,key=lambda n:self.penalty[n]))[:4]
                 with ThreadPoolExecutor(max_workers=4) as pool:
                     passed=list(pool.map(lambda k:route.test(k,urls),batch))
+                for name,ok in zip(batch,passed):
+                    self.record(name,ok)
                 target=next((n for n,ok in zip(batch,passed) if ok),None)
-                self.cursor=(start+batch.index(target)+1 if target else start+len(batch))%len(choices)
                 if target is None:
-                    self.note('本轮候选未通过双站检测，保留原线路')
+                    self.note('本轮候选未通过双站检测，保留原线路，稍后重试')
                     return results
             if not valid():
                 return results
@@ -258,9 +284,23 @@ class Tracker:
             after=verify()
             if not valid():
                 return results
-            if target and (route.current!=target or any(v!='ok' for v in after.values())):
+            failed=set(after)!=set(results) or any(v!='ok' for v in after.values())
+            if not target and failed and old_pin and not bad:
+                # Automatic release or explicit release returned to a broken path.
+                # Never overwrite a concurrent user choice or a replacement core.
                 route.refresh()
-                if route.fixed==target:
+                if not route.fixed and old_pin in route.nodes and valid():
+                    self.record(route.current,False)
+                    route.choose(old_pin)
+                    route.refresh()
+                    self.hold_until=time.time()+600 if expiring else 0
+                    self.note('自动线路复测失败，已恢复先前选择')
+                    return verify()
+                return after
+            if target and (route.current!=target or failed):
+                self.record(target,False)
+                route.refresh()
+                if route.fixed==target and valid():
                     route.choose(old_pin)
                     route.refresh()
                 self.note('新线路入口复测未通过，已退出本次选择')
@@ -273,18 +313,19 @@ class Tracker:
             reason='恢复自动选择' if not target else '手动换线' if action else '连续检测失败，自动换线'
             self.note(reason+' · '+route.nodes[old]['label']+' → '+label)
             self.hold_until=(time.time()+600 if target and not action else 0)
-            self.cursor=0
+            self.record(route.current,not failed)
             self.last_failure=''
             if self.failure_time and all(v=='ok' for v in after.values()):
                 self.note('外网恢复 · 用时 %d 秒'%max(0,time.time()-self.failure_time))
                 self.failure_time=0
             return after
         except ERRORS:
-            if applied and target:
+            if applied and (target or (old_pin and not bad)):
                 try:
-                    if valid() and route.api(route.path).get('fixed')==target:
+                    if valid() and (route.api(route.path).get('fixed') or '')==target:
                         route.choose(old_pin)
                         route.refresh()
+                        if expiring:self.hold_until=time.time()+600
                 except ERRORS:
                     pass
             self.note('控制器未确认操作，等待重新检测')

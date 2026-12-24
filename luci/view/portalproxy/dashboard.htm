@@ -178,6 +178,19 @@
 .starpass-app .sp-node summary { cursor:pointer; }
 .starpass-app .sp-node ol { margin:8px 0; padding-left:20px; font-size:13px; }
 .starpass-app .sp-node li { margin:5px 0; overflow-wrap:anywhere; }
+
+.starpass-app .sp-devices {display:grid;gap:8px;margin-top:12px}
+.starpass-app .sp-devices>div {display:flex;justify-content:space-between;align-items:center;gap:6px 16px;padding:10px 14px;background:var(--sp-soft);border-radius:10px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.starpass-app .sp-devices strong {overflow-wrap:anywhere}
+.starpass-app .sp-sync {display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.starpass-app [data-sp="sync-status"] {display:block;margin-top:8px}
+.starpass-app [data-sp="sync-status"][data-state="error"] {color:#cb573a}
+@media(max-width:600px){
+ .starpass-app .sp-sync button,.starpass-app .starpass-actions button {flex:1 1 120px;min-height:44px}
+ .starpass-app .sp-devices>div {display:grid;grid-template-columns:1fr;line-height:1.5}
+ .starpass-app .sp-devices small {font-size:12px}
+ .starpass-app .sp-node .sp-head {flex-wrap:wrap}
+}
 </style>
 <form method="post" enctype="multipart/form-data" action="<%=pcdata(REQUEST_URI)%>" id="starpass-form">
  <input type="hidden" name="token" value="<%=pcdata(token)%>" />
@@ -228,7 +241,7 @@
      <button type="button" class="starpass-action" data-sp="switch-node">换一条可用线路</button>
      <button type="button" class="starpass-action" data-sp="auto-node" hidden>恢复自动选择</button>
     </div>
-    <small data-sp="node-response" role="status"></small>
+    <small data-sp="node-quality"></small><small data-sp="node-response" role="status"></small>
     <details><summary>最近检测与切换</summary><ol data-sp="node-history"></ol></details>
    </div>
    <% end %>
@@ -268,6 +281,10 @@
     </div>
     <% end %>
    </div><small data-sp="traffic-status" role="status">正在读取入口统计…</small>
+   <details open><summary>最近设备 · 按出口统计</summary>
+    <div class="sp-devices" data-sp="devices"></div>
+    <small>按来源 IP 和转发出口累计。路由器自检单列，入口响应包含代理握手。</small>
+   </details>
   </section>
   <% if self.portal_workspace == 'starpass' then %>
    <details class="starpass-card"><summary>OpenClash 管理</summary><p><a href="<%=url('admin','services','openclash')%>" target="_blank" rel="noopener">在新窗口打开 OpenClash</a></p>
@@ -275,8 +292,16 @@
    </details>
   <% end %>
   <% if self.portal_workspace ~= 'accelerator' then %>
-  <section class="starpass-card"><div class="starpass-brand"><h3>订阅用量</h3><button type="button" class="starpass-action" data-sp="subscriptions-refresh">刷新订阅信息</button></div>
-   <div data-sp="subscriptions">正在读取订阅…</div><p data-sp="subscription-status" role="status"></p><small>用量来自服务商，点击刷新后更新。</small>
+  <section class="starpass-card"><div class="starpass-brand"><h3>订阅用量</h3><button type="button" class="starpass-action" data-sp="subscriptions-refresh">刷新用量</button></div>
+   <div data-sp="subscriptions">正在读取订阅…</div><p data-sp="subscription-status" role="status"></p><small>用量由服务商提供。</small>
+   <% if self.portal_workspace == 'starpass' then %>
+    <div class="sp-sync">
+     <button type="button" class="starpass-action starpass-primary" data-sp="sync-nodes">验证并更新节点</button>
+     <button type="button" class="starpass-action" data-sp="daily-toggle">每日更新</button>
+    </div>
+    <small data-sp="sync-status" role="status"></small>
+    <small>仅在星渡专用核心运行时更新。验证成功后应用，已有连接可能重新连接。</small>
+   <% end %>
   </section>
   <% end %>
   <div<% if self.portal_workspace ~= 'game' then %> hidden<% end %>>
@@ -309,7 +334,7 @@
 cbi_init();
 (function () {
  'use strict';
- L.require('starpass.dashboard_v9').then(function(dashboard) {
+ L.require('starpass.dashboard_v10').then(function(dashboard) {
   dashboard.mount(document.getElementById('cbi-portalproxy_ui'), <%=require('luci.jsonc').stringify(url('admin','services','portalproxy','dashboard_api'))%>, <%=require('luci.jsonc').stringify(token)%>);
  });
  var form = document.getElementById('starpass-form');

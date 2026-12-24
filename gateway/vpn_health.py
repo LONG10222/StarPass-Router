@@ -139,6 +139,9 @@ def run():
                             continue
                     healthy = all(result == 'ok' for result in results.values())
                     publish('online' if healthy else 'down', results)
+                    if tracker.route and not action and not tracker.changed:
+                        import sync_nodes
+                        sync_nodes.start(auto=True)
                     next_check = time.monotonic() + (60 if healthy else 15)
                     if not healthy and not tracker.route and now >= recovery_at:
                         recover()

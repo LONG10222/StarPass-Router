@@ -28,6 +28,9 @@ function dashboard_api()
             ['auto-node']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py auto-node',
             ['probe-now']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py probe-now',
             ['subscriptions-refresh']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py start-refresh',
+            ['sync-nodes']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py sync-nodes',
+            ['daily-on']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py daily-on',
+            ['daily-off']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py daily-off',
             ['check-update']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/updater.py check',
             ['install-update']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/updater.py install'
         }

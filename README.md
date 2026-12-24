@@ -41,6 +41,12 @@ You need a trusted IPv4 LAN, LuCI with `luci-compat`, `procd`, Python 3.10+ and 
 
 Both packages are required because the accelerator package also provides the HTTP library. You only need a Xianniu account for acceleration. StarPass mode requires [OpenClash](https://github.com/vernesong/OpenClash) with a working local profile. The packages include no subscription, account or proxy core.
 
+## Keep the connection working
+
+In **StarPass**, select **Verify and update nodes** to test a subscription in a temporary loopback core. StarPass keeps the local rules, checks Google and YouTube again through your usual proxy and restores the old files if that check fails. Enable **Daily updates** for unattended refreshes while the dedicated core is active. **Refresh usage** only reads the account counters.
+
+Open **Recent devices** to see how much each client sent and received through a given entry. Router probes have their own row. The console port checks the selected IPv4 address and skips the paid tunnel when the router detects a conflicting MAC address.
+
 ## Check the route
 
 - **Portal** — Open a network service and watch the shared entry's external counters. Leave the Portal idle and run `portalproxy status` to check that the Game core has stopped. Background traffic can reset the timer.
