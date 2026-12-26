@@ -8,7 +8,7 @@ from pathlib import Path
 LOG = Path('/tmp/portalproxy/quality.json')
 LIMIT = 100
 STATES = {'off', 'down', 'online', 'unavailable', 'checking'}
-SWITCHES = {'manual', 'auto', 'recovery', 'optimize'}
+SWITCHES = {'manual', 'auto', 'recovery', 'optimize', 'core_switch'}
 FIELDS = ('route', 'dns', 'shared', 'accelerator', 'core', 'sony', 'google', 'youtube')
 CODES = {'ok', 'missing', 'failed', 'stale', 'off', 'skipped', 'timeout',
          'unexpected', 'tls', 'connect', 'unknown', 'dns'}

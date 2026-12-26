@@ -246,3 +246,16 @@ test('failed paths, subscription warnings and recovery clear on fresh evidence',
  t.render(off);
  assert.match(t.nodes.alert.textContent,/已过期/);assert.match(t.nodes.alert.textContent,/流量已用完/);
 });
+test('device errors and upload-only traffic cannot confirm a reply',()=>{
+ const f=flowFixture();f.row.upload+=100;f.row.errors=1;f.data.accelerator.counters.received+=100;
+ f.finish();assert.match(f.t.nodes['flow-result'].textContent,/入口转发失败/);
+ const u=flowFixture();u.row.upload+=100;u.data.accelerator.counters.received+=100;u.finish();
+ assert.match(u.t.nodes['flow-result'].textContent,/尚未看到上游/);
+ const t=setup('starpass'),d=snapshot('online','ok','ok');
+ t.root.dataset.client='192.0.2.5';
+ const row={address:t.root.dataset.client,route:'starpass',at:199};
+ d.entries.shared.traffic.devices=[row];
+ t.render(d);assert.equal(t.nodes['recent-game'].dataset.tone,'neutral');
+ row.last_error=199;t.render(d);assert.equal(t.nodes['recent-game'].dataset.tone,'bad');
+ row.last_reply=200;row.at=200;t.render(d);assert.equal(t.nodes['recent-game'].dataset.tone,'ok');
+});

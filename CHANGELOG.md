@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.6
+
+- Exclude locally generated CONNECT, Continue and error responses from download counts. Show forwarding errors and pending replies separately.
+- Discard expired measurements before computing latency and failure counts. Check untried eligible exits first during extended outages.
+- Record automatic fallback group changes. Download recent health events as JSON without client identifiers or node names.
+- Disable stale device controls while the LuCI status API is unreachable.
+
 ## 0.5.5
 
 - Keep 100 recent health events in RAM, including recovery times, switch reasons and manual checks.

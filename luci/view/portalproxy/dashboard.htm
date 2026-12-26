@@ -351,6 +351,7 @@
    <details>
     <summary data-sp="quality-summary">网络记录与提醒</summary>
     <div class="sp-head"><small>保留最近 100 条，重启路由器后清空。提示音仅当前页面有效。</small>
+     <button type="button" class="starpass-action" data-sp="export-events" disabled>导出记录</button>
      <button type="button" class="starpass-action" data-sp="sound" aria-pressed="false">开启提示音</button>
     </div>
     <div data-sp="timeline" class="sp-timeline"></div>
@@ -521,7 +522,7 @@
 cbi_init();
 (function () {
  'use strict';
- L.require('starpass.dashboard_v15').then(function(dashboard) {
+ L.require('starpass.dashboard_v16').then(function(dashboard) {
   dashboard.mount(document.getElementById('cbi-portalproxy_ui'), <%=require('luci.jsonc').stringify(url('admin','services','portalproxy','dashboard_api'))%>, <%=require('luci.jsonc').stringify(token)%>);
  }).catch(function(){
   var error=document.querySelector('[data-sp="api-error"]');

@@ -55,7 +55,7 @@ Use **一键诊断** to check the default route, configured DNS, both listeners 
 
 ## Troubleshoot a drop
 
-Open **网络记录与提醒** on the dashboard. The router keeps the last 100 health changes, line switches and manual diagnostics in RAM until reboot. An outage starts at the first failed StarPass check and ends when both sites pass. Turning StarPass off cancels the timer. A failed check records the local default route when the failure starts. Run **一键诊断** during the outage for a DNS and listener check.
+Open **网络记录与提醒** on the dashboard. Use **导出记录** to download a JSON file with timestamps, event types, check results and recovery times. Device addresses, destinations and subscription details are excluded. The router keeps the last 100 health changes, line switches and manual diagnostics in RAM until reboot. An outage starts at the first failed StarPass check and ends when both sites pass. Turning StarPass off cancels the timer. A failed check records the local default route when the failure starts. Run **一键诊断** during the outage for a DNS and listener check.
 
 The dashboard flags failed checks, unsuccessful subscription updates and expired or depleted plans. Account warnings depend on the last usage refresh. Click **开启提示音** to hear new alerts while this page is active. No external notification service is required.
 
@@ -74,7 +74,7 @@ The router looks up the current IPv4 neighbor for each proxied connection. Clien
 Open **设备验流** on the relevant tab. Accelerator uses the console selected in Xianniu. Game uses the configured client. In StarPass, open a website through the shared proxy first, then choose its source IP. Use **复制地址** to copy the listener address and port.
 
 1. Tap **30 秒验流**. Once the countdown starts, leave the panel visible and use the device. On a PS5, browse the Store or start a download.
-2. Check the new bytes for that IP under the proxy and direct routes. **鲜牛回包** is a separate counter for the entire accelerator channel. A channel reply on its own cannot identify a game or a client.
+2. Compare uploads and downloads on the proxy and direct routes. Download counters exclude local proxy handshakes and error pages. **等待回包** means only requests have been seen. **转发异常** flags a forwarding error. **鲜牛回包** is a separate counter for the entire accelerator channel. A channel reply on its own cannot identify a game or a client.
 3. Use **流量与设备** to compare current rates and totals. Filter by device note, address or route. Zero new bytes can mean the app ignored the HTTP proxy, used another connection or had nothing to transfer.
 
 The panel samples existing counters. It does not start a speed test or change the proxy. Changing the device or route, restarting the listener, hiding the panel or losing samples interrupts the check. If the recent list reaches its 32-row limit the panel skips the test to avoid mistaking old totals for new traffic.

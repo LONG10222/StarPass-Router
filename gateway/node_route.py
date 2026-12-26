@@ -104,20 +104,27 @@ def median(values):
 
 def measurements(item,url):
     extra=item.get('extra') or {}
+    if not isinstance(extra,dict):return 'unknown',None
     data=extra.get(url,{}) if url and extra else item
-    history=(data.get('history') or [])[-5:]
-    if not history:return 'unknown',None
-    stamp=history[-1].get('time')
-    if stamp:
-        try:
-            # Go's RFC3339 timestamps may have nanosecond precision.
-            iso=re.sub(r'\.\d+(?=Z|[+-])','',stamp).replace('Z','+00:00')
-            if not -30<=time.time()-datetime.fromisoformat(iso).timestamp()<=360:
-                return 'unknown',None
-        except (TypeError,ValueError,OverflowError):return 'unknown',None
-    values=[h.get('delay') for h in history]
-    valid=[x for x in values if type(x) is int and 0<x<60000]
-    if valid and type(values[-1]) is int and values[-1] in valid:
+    if not isinstance(data,dict):return 'unknown',None
+    history=data.get('history')
+    if not isinstance(history,list) or not history:return 'unknown',None
+    now=time.time()
+    values=[]
+    for row in history[-5:]:
+        delay=row.get('delay') if isinstance(row,dict) else None
+        if type(delay) is not int or not 0<=delay<60000:continue
+        stamp=row.get('time')
+        if stamp is not None:
+            try:
+                # Go's RFC3339 timestamps may have nanosecond precision.
+                iso=re.sub(r'\.\d+(?=Z|[+-])','',stamp).replace('Z','+00:00')
+                if not -30<=now-datetime.fromisoformat(iso).timestamp()<=360:continue
+            except (TypeError,ValueError,OverflowError,OSError):continue
+        values.append(delay)
+    if not values:return 'unknown',None
+    valid=[x for x in values if x>0]
+    if values[-1]>0:
         return 'ok',int(median(valid))
     if len(values)>=3 and not valid:return 'failed',None
     return 'unstable',int(median(valid)) if valid else None
@@ -226,6 +233,7 @@ class Tracker:
         self.events=[]
         self.route=None
         self.penalty={}
+        self.tried=set()
         self.samples={}
         self.last_good=None
         self.last_failure=''
@@ -245,6 +253,21 @@ class Tracker:
             self.penalty.pop(name,None)
         else:
             self.penalty[name]=time.time()+120
+
+    def recovery_batch(self,choices,limit,now):
+        # Walk the eligible pool once per outage before retrying high-ranked
+        # failures whose cooldown expired during a long search.
+        self.tried.intersection_update(choices)
+        ready=[n for n in choices if self.penalty.get(n,0)<=now]
+        if not ready:
+            ready=sorted(choices,key=lambda n:self.penalty[n])
+        fresh=[n for n in ready if n not in self.tried]
+        if not fresh:
+            self.tried.clear()
+            fresh=ready
+        batch=fresh[:limit]
+        self.tried.update(batch)
+        return batch
 
     def rank(self,name):
         item=self.route.nodes[name]
@@ -325,6 +348,8 @@ class Tracker:
                     self.hold_until=0
                     self.last_failure=''
                     self.note('核心更换默认线路 · '+self.route.nodes[self.route.current]['label'])
+                    import quality
+                    quality.record('core_switch')
         except ERRORS:
             self.route=None
         if self.route or STATE.exists():
@@ -345,6 +370,7 @@ class Tracker:
                 self.rerank_at=self.retry_after=self.hold_until=0
                 self.last_good=None
                 self.penalty.clear()
+                self.tried.clear()
                 self.note('已启用校园网策略' if self.route.campus else '已恢复地区优先策略')
                 return verify()
             except ERRORS:
@@ -355,7 +381,9 @@ class Tracker:
         bad=[k for k in ('google','youtube') if results.get(k)!='ok']
         # A single failed sample must not trigger a switch.
         self.record(route.current,not bad)
-        if not bad:self.last_good=(route.current,time.monotonic())
+        if not bad:
+            self.tried.clear()
+            self.last_good=(route.current,time.monotonic())
         if not bad and self.failure_time:
             self.note('外网恢复 · 用时 %d 秒'%max(0,now-self.failure_time))
             self.failure_time=0
@@ -395,9 +423,12 @@ class Tracker:
                 choices=sorted((k for k in route.nodes if k!=old),
                                key=self.recovery_rank if bad and not action else self.rank)
                 if optimizing:choices=[best]
-                ready=[n for n in choices if self.penalty.get(n,0)<=now]
-                # If all exits have failed, retry the least recently failed ones.
-                batch=(ready or sorted(choices,key=lambda n:self.penalty[n]))[:2 if route.campus else 4]
+                limit=2 if route.campus else 4
+                if bad and not action:
+                    batch=self.recovery_batch(choices,limit,now)
+                else:
+                    ready=[n for n in choices if self.penalty.get(n,0)<=now]
+                    batch=(ready or sorted(choices,key=lambda n:self.penalty[n]))[:limit]
                 with ThreadPoolExecutor(max_workers=2 if route.campus else 4) as pool:
                     passed=list(pool.map(lambda k:route.test(k,urls),batch))
                 for name,ok in zip(batch,passed):
@@ -452,7 +483,9 @@ class Tracker:
             self.note(reason+' · '+route.nodes[old]['label']+' → '+label)
             self.hold_until=(time.time()+600 if target and not action and not route.campus else 0)
             self.record(route.current,not failed)
-            if not failed:self.last_good=(route.current,time.monotonic())
+            if not failed:
+                self.tried.clear()
+                self.last_good=(route.current,time.monotonic())
             self.last_failure=''
             if self.failure_time and not failed:
                 self.note('外网恢复 · 用时 %d 秒'%max(0,time.time()-self.failure_time))
