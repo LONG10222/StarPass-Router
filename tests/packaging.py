@@ -81,7 +81,11 @@ class PackagingTests(unittest.TestCase):
             with tarfile.open(fileobj=io.BytesIO(members['data.tar.gz'])) as archive:
                 self.assertTrue(archive.getmember('./usr/libexec/portalproxy').isdir())
                 self.assertTrue(archive.getmember('./usr/lib/lua/luci/view/portalproxy').isdir())
-                self.assertIn(b'starpass-form', archive.extractfile('./usr/lib/lua/luci/view/portalproxy/dashboard.htm').read())
+                page=archive.extractfile('./usr/lib/lua/luci/view/portalproxy/dashboard.htm').read()
+                self.assertIn(b'starpass-form',page)
+                self.assertIn(b'starpass.dashboard_v13',page)
+                self.assertIn(b'data-sp="flow-start"',page)
+                self.assertEqual(archive.extractfile('./www/luci-static/resources/starpass/dashboard_v13.js').read(),(ROOT/'luci/static/dashboard.js').read_bytes())
                 self.assertFalse(any(m.name.endswith('/mihomo') for m in archive))
                 self.assertEqual(archive.getmember('./etc/config/portalproxy').mode, 0o600)
                 self.assertIn(b"option enabled '0'", archive.extractfile('./etc/config/portalproxy').read())

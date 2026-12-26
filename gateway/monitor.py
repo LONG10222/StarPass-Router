@@ -152,6 +152,9 @@ def snapshot():
         stamp=value.get('updated_at',0)
         fresh=isinstance(stamp,(int,float)) and -5<=time.time()-stamp<=5
         entries[kind]={'fresh':fresh,'route':value.get('route','direct'),'traffic':value.get('traffic',{}) if fresh else {}}
+        port=value.get('port')
+        if fresh and type(port) is int and 0<port<65536:
+            entries[kind]['port']=port
         if kind=='shared' and fresh:
             entries[kind]['access']=access_summary(value,time.time())
     notes={}

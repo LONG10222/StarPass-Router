@@ -14,32 +14,46 @@ function refreshIntegratedMenu() {
  }
  return false;
 }
-function text(id,value) { var node=root.querySelector('[data-sp="'+id+'"]');if(node)node.textContent=value; }
+var feedback={};
+function operationError(id,error){
+ // The two-second status refresh must not erase a failed action before it can be read.
+ if(loginExpired)showReadError(error);
+ feedback[id]=Date.now()+12000;
+ var field=fieldNode(id);
+ if(field)field.textContent=error.message||'提交失败，请先核对当前状态。';
+}
+function text(id,value) { if(feedback[id]>Date.now())return; var node=root.querySelector('[data-sp="'+id+'"]');if(node)node.textContent=value; }
 function bytes(n) {
  if(!Number.isFinite(n)||n<0)return '未提供';
  var units=['B','KiB','MiB','GiB','TiB'],i=0;while(n>=1024&&i<4){n/=1024;i++;}return n.toFixed(i?2:0)+' '+units[i];
 }
 function date(n) {return n===0?'长期有效':Number.isFinite(n)&&n>0?new Date(n*1000).toLocaleString():'未提供';}
 async function call(operation) {
- var options={credentials:'same-origin',cache:'no-store'};
+ var options={credentials:'same-origin',cache:'no-store',redirect:'manual'};
  if(operation){options.method='POST';options.headers={'Content-Type':'application/x-www-form-urlencoded'};options.body=new URLSearchParams({token:token,operation:operation}).toString();}
  // Bound status reads, including the body. Never automatically repeat a POST.
- var controller=!operation?new AbortController():null;
- var deadline=controller?setTimeout(function(){controller.abort();},8000):null;
- if(controller)options.signal=controller.signal;
+ var controller=new AbortController();
+ var deadline=setTimeout(function(){controller.abort();},operation?30000:8000);
+ options.signal=controller.signal;
  try {
   var response=await fetch(api,options);
-  if(response.status===403||response.status===401||response.redirected)throw Error('登录可能已过期，请刷新页面重新登录。');
-  if(!response.ok)throw Error('管理接口返回 '+response.status+'，正在重试。');
-  if(!(response.headers.get('Content-Type')||'').includes('application/json'))throw Error('管理接口未返回状态，请刷新登录。');
+  if(response.status===403||response.status===401||response.redirected||response.type==='opaqueredirect'){
+   loginExpired=true;
+   throw Error('登录可能已过期，请刷新页面重新登录。');
+  }
+  if(!response.ok)throw Error('管理接口返回 '+response.status+(operation?'，请确认状态后再试。':'，正在重试。'));
+  if(!(response.headers.get('Content-Type')||'').includes('application/json')){
+   loginExpired=true;
+   throw Error('管理接口未返回状态，请刷新登录。');
+  }
   var result=await response.json();
   if(!result||result.ok===false)throw Error(result&&result.error||'暂时无法读取状态。');
   if(!operation&&(!result.entries||!Number.isFinite(result.now)))throw Error('状态数据不完整，正在重试。');
   return result;
  } catch(error) {
-  if(error.name==='AbortError')throw Error('读取状态超时，正在重试。');
+  if(error.name==='AbortError')throw Error(operation?'提交超时，结果未知。请先查看当前状态，避免重复操作。':'读取状态超时，正在重试。');
   throw error;
- } finally { if(controller)clearTimeout(deadline); }
+ } finally { clearTimeout(deadline); }
 }
 var lastRows='';
 function renderSubscriptions(rows) {
@@ -68,22 +82,166 @@ function renderSubscriptions(rows) {
  });
  lastRows=key;
 }
+// A short observation window over the dashboard's existing GET snapshots.
+// An entry reply includes CONNECT handshakes. Keep channel bytes separate.
+var observation=null,latestFlow=null,choiceKey='';
+function flowSample(data,entry,now,address){
+ var traffic=entry.traffic||{},native=data.accelerator||{},mode=root.dataset.mode;
+ if(!entry.fresh||!address||traffic.session==null||!Array.isArray(traffic.devices))return null;
+ var channel=mode==='accelerator'&&entry.route==='socks';
+ var target=entry.route;
+ if(['direct','game','starpass','socks'].indexOf(entry.route)<0)return null;
+ var counters=native.counters||{};
+ var rows=traffic.devices,values={up:0,down:0,directUp:0,directDown:0,received:0};
+ // A truncated list could bring back an old total as an apparent burst.
+ if(rows.length>=32)return null;
+ if(channel){
+  if(!native.running||!native.healthy||!native.fresh||!native.session||native.device!==address)return null;
+  values.received=counters.received;
+ }
+ for(var row of rows){
+  if(row.address!==address)continue;
+  if(row.route!=='direct'&&row.route===target){values.up=row.upload;values.down=row.download;}
+  if(row.route==='direct'){values.directUp=row.upload;values.directDown=row.download;}
+ }
+ if(!Object.values(values).every(function(n){return Number.isSafeInteger(n)&&n>=0;}))return null;
+ return {at:now,key:JSON.stringify([mode,address,entry.route,traffic.session,channel?native.session:null]),
+  channel:channel,route:entry.route,values:values};
+}
+function flowDelta(start,end){
+ if(!start||!end||start.key!==end.key||end.at<start.at)return null;
+ var diff={};
+ for(var key in start.values){
+  diff[key]=end.values[key]-start.values[key];
+  if(diff[key]<0)return null;
+ }
+ return diff;
+}
+function flowVerdict(diff,channel,route){
+ if(route==='direct'&&diff.directUp+diff.directDown>0)return '已看到设备通过默认网关直连';
+ var direct=diff.directUp+diff.directDown>0;
+ if(diff.up+diff.down===0){
+  if(direct)return '仅看到直连流量，请核对设备和代理端口';
+  if(channel&&diff.received)return '通道有回包，尚未看到此设备的加速入口流量';
+  return '未看到此设备的外网流量，请检查 HTTP 代理设置';
+ }
+ if(channel&&!diff.received)return '已进入加速端口，未检测到鲜牛回包';
+ if(direct)return '代理和直连均有流量，请查看分项统计';
+ if(channel)return '已看到设备通过加速入口，同时鲜牛通道有回包';
+ return '已看到此设备使用当前代理入口';
+}
+function resetFlow(reason){
+ observation=null;
+ var choice=fieldNode('flow-choice');if(choice)choice.disabled=false;
+ text('flow-result',reason||'');
+ var bar=fieldNode('flow-progress');if(bar)bar.hidden=true;
+ text('flow-start','30 秒验流');
+ text('flow-counts','');
+}
+function startFlow(){
+ if(observation&&!observation.done){resetFlow('已取消，本次记录已清除。');return;}
+ if(!latestFlow)return;
+ resetFlow('正在读取起始值…');
+ var choice=fieldNode('flow-choice');if(choice)choice.disabled=true;
+ observation={key:latestFlow.key};
+ text('flow-start','取消验流');
+}
+function updateFlow(sample){
+ latestFlow=sample;
+ var button=fieldNode('flow-start'),bar=fieldNode('flow-progress');
+ if(button)button.disabled=!sample;
+ var run=observation;
+ if(!run)return;
+ if(!sample||sample.key!==run.key){resetFlow('设备、出口或状态已变化，请重新验流。');return;}
+ if(run.done)return;
+ if(!run.start)run.start=run.last=sample;
+ var elapsed=(sample.at-run.start.at)/1000;
+ var delta=flowDelta(run.start,sample);
+ if(!delta||sample.at-run.last.at>8000||!flowDelta(run.last,sample)){
+  resetFlow('采样中断或计数重置，请重新验流。');return;
+ }
+ run.last=sample;
+ if(bar){bar.hidden=false;bar.value=Math.min(elapsed,30);}
+ var lines=[],labels={starpass:'星渡',socks:'鲜牛入口',game:'游戏共享'};
+ if(sample.route!=='direct')lines.push(labels[sample.route]+' ↑ '+bytes(delta.up)+' ↓ '+bytes(delta.down));
+ lines.push('直连 ↑ '+bytes(delta.directUp)+' ↓ '+bytes(delta.directDown));
+ if(sample.channel)lines.push('鲜牛回包 '+bytes(delta.received));
+ text('flow-counts',lines.join('\n'));
+ if(elapsed<30){
+  text('flow-result','剩余 '+Math.ceil(30-elapsed)+' 秒，请在设备上浏览商店或打开网页。');
+  return;
+ }
+ run.done=true;
+ text('flow-result','本次验流 · '+flowVerdict(delta,sample.channel,sample.route));
+ text('flow-start','重新验流');
+}
+function renderFlow(data,entry,now){
+ var select=fieldNode('flow-choice'),mode=root.dataset.mode,native=data.accelerator||{};
+ var address=mode==='accelerator'?native.device:root.dataset.client;
+ if(mode==='starpass'&&select&&select.replaceChildren&&(!observation||observation.done)){
+  var choices=new Map();
+  ((entry.traffic||{}).devices||[]).forEach(function(row){
+   if(row.route!=='router'&&row.address)choices.set(row.address,(row.note?row.note+' · ':'')+row.address);
+  });
+  var options=Array.from(choices).sort(),key=JSON.stringify(options);
+  if(choiceKey!==key&&document.activeElement!==select){
+   var selected=select.value;
+   select.replaceChildren(new Option('选择最近接入的设备',''));
+   options.forEach(function(pair){select.add(new Option(pair[1],pair[0]));});
+   if(choices.has(selected))select.value=selected;
+   choiceKey=key;
+  }
+ }
+ if(mode==='starpass')address=select&&select.value;
+ if(mode!=='starpass')text('flow-device',address?((mode==='accelerator'&&native.device_name?native.device_name+' · ':'')+address):'尚未指定设备');
+ var sample=flowSample(data,entry,now,address);
+ updateFlow(sample);
+ if(select)select.disabled=!!(observation&&!observation.done);
+ var blocked=(entry.traffic||{}).devices;
+ text('flow-hint',!entry.fresh?'等待入口恢复':!address?(mode==='starpass'?'先用此代理打开网页，再选择设备。':'请先选择设备。'):
+  blocked&&blocked.length>=32?'设备记录已达上限，无法准确验流。':!sample?'等待通道和设备数据就绪。':
+  '只看该设备的新增流量，含代理握手。');
+}
+function renderEndpoint(entry){
+ var host=root.dataset.host,port=entry.port,button=fieldNode('copy-endpoint');
+ var ready=entry.fresh&&host&&Number.isInteger(port)&&port>0&&port<=65535;
+ var value=ready?host+':'+port:'等待入口就绪';
+ var el=fieldNode('endpoint');
+ if(el&&el.textContent!==value){el.textContent=value;text('copy-status','');}
+ if(button)button.disabled=!ready;
+}
+async function copyEndpoint(){
+ var el=fieldNode('endpoint'),button=fieldNode('copy-endpoint');
+ if(!el||!button||button.disabled)return;
+ var value=el.textContent;
+ try{
+  if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(value);
+  else{
+   var selection=window.getSelection(),range=document.createRange();
+   range.selectNodeContents(el);selection.removeAllRanges();selection.addRange(range);
+   if(!document.execCommand('copy'))throw Error();
+   selection.removeAllRanges();
+  }
+  if(el.textContent===value)text('copy-status','已复制');
+ }catch(e){text('copy-status','请长按地址复制');}
+}
+
 function nativeEvidence(data,entry,now) {
  var native=data.accelerator||{},c=native.counters||{},p=previousNative;
- var valid=native.fresh&&native.running&&native.session&&Number.isFinite(native.sample_at)&&Number.isFinite(c.sent)&&Number.isFinite(c.received);
- var same=valid&&p&&p.session===native.session&&native.sample_at>=p.sampleAt&&c.sent>=p.sent&&c.received>=p.received;
- if(!same)lastNativeReply=null;
+ var valid=entry.fresh&&entry.route==='socks'&&native.fresh&&native.running&&native.healthy&&native.session&&Number.isFinite(native.sample_at)&&Number.isFinite(c.sent)&&Number.isFinite(c.received);
+ var same=valid&&p&&p.session===native.session&&p.device===native.device&&p.listener===(entry.traffic||{}).session&&(now-p.at<=8000||(c.sent===p.sent&&c.received===p.received))&&native.sample_at>=p.sampleAt&&c.sent>=p.sent&&c.received>=p.received;
+ if(!same||now-p.at>8000)lastNativeReply=null;
  var newer=same&&native.sample_at>p.sampleAt,elapsed=newer?native.sample_at-p.sampleAt:0;
  var upload=newer?(c.sent-p.sent)/elapsed:same?p.upload:NaN;
  var download=newer?(c.received-p.received)/elapsed:same?p.download:NaN;
  if(newer&&c.received>p.received)lastNativeReply=now;
- previousNative=valid?{session:native.session,sampleAt:native.sample_at,sent:c.sent,received:c.received,upload:upload,download:download}:null;
+ previousNative=valid?{session:native.session,device:native.device,listener:(entry.traffic||{}).session,at:now,sampleAt:native.sample_at,sent:c.sent,received:c.received,upload:upload,download:download}:null;
  var state='unknown',title='正在确认加速状态',detail='正在读取本机通道数据…';
  if(entry.fresh&&native.fresh) {
   if(entry.route==='direct'&&!native.running) {state='off';title='加速已关闭 · 当前直连';detail='原代理地址仍可使用，流量经默认网关直接联网。';}
   else if(entry.route==='socks'&&native.running) {
    if(!native.healthy) {state='waiting';title='线路状态待确认';detail='服务已启动，正在确认鲜牛线路状态。';}
-   else if(lastNativeReply!==null&&now-lastNativeReply<=8000) {state='active';title='正在加速 · 已确认数据传输';detail='已检测到鲜牛线路返回的数据，当前连接确实经过加速通道。';}
+   else if(lastNativeReply!==null&&now-lastNativeReply<=8000) {state='active';title='鲜牛通道有回包';detail='点下方验流可核对所选设备的请求。';}
    else if(upload>0) {state='waiting';title='正在发送 · 等待线路响应';detail='已发送数据，收到线路返回后会自动亮绿。';}
    else {state='waiting';title='加速已开启 · 等待设备流量';detail='暂时没有新的数据传输；打开商店、下载或联网后会自动确认。';}
   } else {state='waiting';title='正在切换通道';detail='等待服务与代理入口状态同步。';}
@@ -97,7 +255,7 @@ function nativeEvidence(data,entry,now) {
  text('live-upload',valid?(Number.isFinite(upload)?bytes(upload)+'/s':'采样中…'):'—');
  text('live-download',valid?(Number.isFinite(download)?bytes(download)+'/s':'采样中…'):'—');
  text('live-proof',valid?'本次鲜牛通道已上传 '+bytes(c.sent)+' · 已下载 '+bytes(c.received):state==='off'?'当前直连流量见下方实时流量':'等待鲜牛通道数据');
- text('live-scope','此状态确认代理通道的数据传输，不表示游戏延迟一定降低。');
+ text('live-scope','通道回包不代表所有游戏连接都经过加速。');
 }
 function fieldNode(id){return root.querySelector('[data-sp="'+id+'"]');}
 function serviceSummary(shared,accel) {
@@ -153,6 +311,11 @@ function renderVpnHealth(health,now,shared) {
  if(state==='partial'||state==='down')details+=' · '+(!results.google&&!results.youtube?'入口或核心未就绪，':'')+'自动重试中';
  if(state==='off')details='未执行外网检测';
  if(state==='unavailable')details='等待新的检测结果';
+ var hint=state==='partial'&&good===1?(results.google==='ok'?'Google 正常，YouTube 检测未通过。':'YouTube 正常，Google 检测未通过。')+
+  '请在星渡模式检测线路，并核对设备的代理地址。':
+  state==='down'?(shared.fresh&&shared.route==='starpass'?'先检测线路，连续失败时可手动换线。':'请先检查共享入口和 OpenClash 的运行状态。'):'';
+ text('vpn-hint',hint);
+ var suggestion=fieldNode('vpn-hint');if(suggestion)suggestion.hidden=!hint;
  text('vpn-details',details);
  ['google','youtube'].forEach(function(k){
   var el=fieldNode('probe-'+k);if(!el)return;
@@ -224,23 +387,47 @@ function renderRoute(route,shared) {
  if(!events.length)list.textContent='本次运行尚无切换记录';
  lastHistory=key;
 }
-var daily=false;
-function renderDevices(traffic,now){
+function deviceRates(traffic,previous,elapsed){
+ var rates=new Map();
+ if(!previous||!Array.isArray(traffic.devices)||elapsed<=0)return rates;
+ var prior=new Map((previous.devices||[]).map(function(row){return [row.address+'|'+row.route,row];}));
+ traffic.devices.forEach(function(row){
+  var key=row.address+'|'+row.route,old=prior.get(key);
+  if(!old)return;
+  var up=row.upload-old.upload,down=row.download-old.download;
+  if(Number.isFinite(up)&&Number.isFinite(down)&&up>=0&&down>=0)
+   rates.set(key,'↑ '+bytes(up/elapsed)+'/s　↓ '+bytes(down/elapsed)+'/s');
+ });
+ return rates;
+}
+var daily=false,lastDeviceView=null;
+function renderDevices(traffic,now,rates){
+ lastDeviceView={traffic:traffic,now:now,rates:rates};
  var panel=fieldNode('devices');
  if(!panel||!panel.replaceChildren)return;
  panel.replaceChildren();
  var rows=Array.isArray(traffic.devices)?traffic.devices:[];
+ var filter=fieldNode('device-filter'),query=(filter&&filter.value||'').trim().toLowerCase();
  var labels={local:'局域网',direct:'默认直连',starpass:'星渡',socks:'鲜牛入口',game:'游戏共享',router:'路由器自检与本机'};
- rows.slice(0,12).forEach(function(row){
+ var total=rows.length;
+ if(query)rows=rows.filter(function(row){return [row.address,row.note,labels[row.route]].join(' ').toLowerCase().includes(query);});
+
+ text('device-count',query?rows.length+' / '+total+' 条':total+' 条');
+ rows.forEach(function(row){
   var line=document.createElement('div'),title=document.createElement('strong'),details=document.createElement('small');
   title.textContent=(row.route==='router'?'':(row.note?row.note+' · ':'')+row.address+' · ')+(labels[row.route]||'未知');
   var age=Number.isFinite(row.last_reply)?Math.max(0,Math.round(now-row.last_reply)):null;
-  details.textContent='↑ '+bytes(row.upload)+'　↓ '+bytes(row.download)+'　'+(age===null?'等待入口响应':age<5?'刚刚响应':(age<60?age+' 秒前':date(row.last_reply)));
-  line.append(title,details);panel.append(line);
+  var speed=rates&&rates.get(row.address+'|'+row.route);
+  if(speed){
+   var current=document.createElement('span');current.className='sp-now';current.textContent=speed;line.append(current);
+  }
+  details.textContent='累计 ↑ '+bytes(row.upload)+'　↓ '+bytes(row.download)+'　'+(age===null?'等待入口响应':age<5?'刚刚响应':(age<60?age+' 秒前':date(row.last_reply)));
+  line.prepend(title);line.append(details);panel.append(line);
  });
- if(!rows.length)panel.textContent='等待设备连接';
+ if(!rows.length)panel.textContent=query?'没有匹配的设备':'等待设备连接';
 }
 function render(data) {
+ loginExpired=false;var retry=fieldNode('retry');if(retry)retry.hidden=true;
  var error=fieldNode('api-error');if(error){error.hidden=true;error.textContent='';}
  var kind=root.dataset.mode==='accelerator'?'accelerator':'shared';
  var entry=data.entries&&data.entries[kind]||{},traffic=entry.traffic||{},counts=traffic.bytes||{};
@@ -249,6 +436,7 @@ function render(data) {
  var shared=data.entries&&data.entries.shared||{},accel=data.entries&&data.entries.accelerator||{};
  serviceSummary(shared,accel);
  renderAccess(shared);
+ renderEndpoint(entry);renderFlow(data,entry,now);
  renderVpnHealth(data.vpn_health||{},data.now,shared);
  renderRoute(data.node_route||{},shared);
  text('feature-status','游戏共享：'+(shared.fresh?(shared.route==='game'?'已开启':'未运行'):'读取中')+' · 鲜牛：'+(accel.fresh?(accel.route==='socks'?'运行中':'未运行'):'读取中')+' · 星渡：'+(shared.fresh?(shared.route==='starpass'?'已开启':'已关闭'):'读取中')+'。');
@@ -270,13 +458,13 @@ function render(data) {
   });
  });
  plot(entry.fresh?rates:null,now);
- previousTraffic=entry.fresh&&traffic.bytes?{kind:kind,route:entry.route,session:traffic.session,at:now,bytes:counts}:null;
+ previousTraffic=entry.fresh&&traffic.bytes?{kind:kind,route:entry.route,session:traffic.session,at:now,bytes:counts,devices:traffic.devices}:null;
  text('traffic-source',kind==='accelerator'?'加速器入口':root.dataset.mode==='starpass'?'星渡入口':'游戏共享入口');
  var routes={direct:'直连',socks:'鲜牛加速',game:'游戏共享',starpass:'OpenClash'};
  text('traffic-route',entry.fresh?'当前出口：'+(routes[entry.route]||'未知'):'入口状态暂不可用');
  text('traffic-time',entry.fresh?(kind==='accelerator'?'加速入口':'共享入口')+' · '+new Date().toLocaleTimeString():'');
  text('traffic-status',!entry.fresh?'入口状态暂不可用，正在重试':traffic.bytes?'最近 60 秒 · 仅统计此入口流量，累计值从入口启动时计算。':'等待入口统计');
- renderDevices(traffic,data.now);
+ renderDevices(entry.fresh?traffic:{},data.now,deviceRates(traffic,comparable?previous:null,elapsed));
  renderSubscriptions(data.subscriptions||[]);
  var sync=data.sync||{},toggle=fieldNode('daily-toggle'),syncButton=fieldNode('sync-nodes');
  daily=!!sync.daily;
@@ -297,14 +485,21 @@ function render(data) {
  var install=root.querySelector('[data-sp="install-update"]');
  var running=['checking','downloading','installing'].indexOf(u.phase)>=0;
  if(install){install.hidden=!u.available||running;install.disabled=busy;}
+ var sub=fieldNode('subscriptions-refresh');if(sub)sub.disabled=busy;
  var check=root.querySelector('[data-sp="check-update"]');if(check)check.disabled=running||busy;
  if(u.phase==='done'&&lastUpdate!==u.updated_at){lastUpdate=u.updated_at; text('update-status',message+'。刷新页面以载入新界面。');}
 }
+var loginExpired=false;
 async function refresh() {
  if(active)return;active=true;
  try{render(await call());}
- catch(e){
+ catch(e){showReadError(e);}
+ finally{active=false;}
+}
+function showReadError(e){
   previousTraffic=previousNative=lastNativeReply=null;
+  renderEndpoint({});updateFlow(null);text('flow-hint','等待恢复连接');
+  ['sync-nodes','daily-toggle','install-update'].forEach(function(id){var b=fieldNode(id);if(b)b.disabled=true;});
   historyRates=[];plot(null,0);renderDevices({},0);
   serviceSummary({},{});renderAccess({});renderVpnHealth({},NaN,{});renderRoute({},{});
   nativeEvidence({}, {}, performance.now());
@@ -314,60 +509,79 @@ async function refresh() {
    text(k+'-'+d,'—');text(k+'-'+d+'-total','—');
    var n=fieldNode(k+'-'+d);if(n)n.dataset.flow='idle';
   });});
+  var retry=fieldNode('retry');
+  if(retry){retry.hidden=false;retry.textContent=loginExpired?'刷新登录':'立即重试';}
   var notice=fieldNode('api-error');
   if(notice){notice.hidden=false;notice.textContent=e.message||'状态读取中断，正在重试。';}
- }
- finally{active=false;}
 }
 function resume(){
- if(document.hidden)return;
+ if(document.hidden){
+  if(observation&&!observation.done)resetFlow('已离开页面，验流停止。');
+  return;
+ }
  previousTraffic=previousNative=lastNativeReply=null;
- if(!timer)timer=setInterval(function(){if(!document.hidden)refresh();},2000);
+ if(!timer)timer=setInterval(function(){if(!document.hidden&&!loginExpired)refresh();},2000);
  refresh();
 }
 return baseclass.extend({
  mount:function(node,url,csrf){
   if(refreshIntegratedMenu())return;
   root=node;api=url;token=csrf;
+  function on(id,type,fn){var el=fieldNode(id);if(el)el.addEventListener(type,fn);}
+  if(root.querySelectorAll)root.querySelectorAll('[data-jump]').forEach(function(button){
+   button.addEventListener('click',function(){
+    var target=root.querySelector('#'+button.dataset.jump);
+    if(!target)return;
+    if(target.tagName==='DETAILS')target.open=true;
+    target.focus({preventScroll:true});target.scrollIntoView({block:'start'});
+   });
+  });
+  on('device-filter','input',function(){if(lastDeviceView)renderDevices(lastDeviceView.traffic,lastDeviceView.now,lastDeviceView.rates);});
+  on('device-filter','keydown',function(e){if(e.key==='Enter')e.preventDefault();});
+  on('flow-start','click',startFlow);
+  on('flow-choice','change',function(){resetFlow();updateFlow(null);refresh();});
+  on('copy-endpoint','click',copyEndpoint);
+  on('retry','click',function(){if(loginExpired)window.location.reload();else refresh();});
   ['daily-toggle','sync-nodes'].forEach(function(id){
    var button=fieldNode(id);if(!button||!button.addEventListener)return;
    button.addEventListener('click',async function(){
-    if(busy)return;
-    busy=true;button.disabled=true;
+    if(busy||loginExpired)return;
+    busy=true;button.disabled=true;delete feedback['sync-status'];
     try{
      await call(id==='daily-toggle'?(daily?'daily-off':'daily-on'):id);
      text('sync-status','请求已提交…');
-    }catch(e){text('sync-status',e.message);}
-    finally{busy=false;button.disabled=false;}
+    }catch(e){operationError('sync-status',e);}
+    finally{busy=false;button.disabled=loginExpired;}
    });
   });
   ['check-update','install-update','subscriptions-refresh'].forEach(function(operation){
    var button=root.querySelector('[data-sp="'+operation+'"]');if(!button)return;
    button.addEventListener('click',async function(){
-    if(busy)return;busy=true;button.disabled=true;
+    if(busy||loginExpired)return;busy=true;button.disabled=true;
+    delete feedback[operation==='subscriptions-refresh'?'subscription-status':'update-status'];
     text(operation==='subscriptions-refresh'?'subscription-status':'update-status',operation==='install-update'?'正在准备安装…':operation==='check-update'?'正在检查…':'正在刷新订阅…');
     try{var value=await call(operation);if(value.ok===false)throw Error(value.error||'操作未完成');if(operation==='subscriptions-refresh')text('subscription-status','刷新已提交，结果将自动显示。');await refresh();}
-    catch(e){text(operation==='subscriptions-refresh'?'subscription-status':'update-status',e.message);}
-    finally{busy=false;button.disabled=false;}
+    catch(e){operationError(operation==='subscriptions-refresh'?'subscription-status':'update-status',e);}
+    finally{busy=false;button.disabled=loginExpired;}
    });
   });
   ['switch-node','auto-node','probe-now','campus-on','campus-off'].forEach(function(operation){
    var button=fieldNode(operation);if(!button)return;
    button.addEventListener('click',async function(){
-    if(busy||waitingUntil>Date.now())return;
+    if(busy||loginExpired||waitingUntil>Date.now())return;
     busy=true;button.disabled=true;
-    text('node-response','正在提交…');
+    delete feedback['node-response'];text('node-response','正在提交…');
     try{
      var reply=await call(operation);
      requestAt=reply.queued_at;waitingUntil=Date.now()+(operation.indexOf('campus-')===0?100000:35000);
      text('node-response','请求已提交，正在等待检测结果…');
-    }catch(e){text('node-response',e.message);}
+    }catch(e){operationError('node-response',e);}
     finally{busy=false;}
    });
   });
   resume();
   document.addEventListener('visibilitychange',resume);
   window.addEventListener('pageshow',function(event){if(event.persisted)resume();});
-  window.addEventListener('pagehide',function(){clearInterval(timer);timer=null;});
+  window.addEventListener('pagehide',function(){clearInterval(timer);timer=null;if(observation&&!observation.done)resetFlow('已离开页面，验流停止。');});
  }
 });

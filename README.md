@@ -47,6 +47,16 @@ In **StarPass**, select **Verify and update nodes** to test a subscription in a 
 
 Open **Recent devices** to see how much each client sent and received through a given entry. Router probes have their own row. The console port checks the selected IPv4 address and skips the paid tunnel when the router detects a conflicting MAC address.
 
+## Check a device in 30 seconds
+
+Open **设备验流** on the relevant tab. Accelerator uses the console selected in Xianniu. Game uses the configured client. In StarPass, open a website through the shared proxy first, then choose its source IP. Use **复制地址** to copy the listener address and port.
+
+1. Tap **30 秒验流**. Once the countdown starts, leave the panel visible and use the device. On a PS5, browse the Store or start a download.
+2. Check the new bytes for that IP under the proxy and direct routes. **鲜牛回包** is a separate counter for the entire accelerator channel. A channel reply on its own cannot identify a game or a client.
+3. Use **流量与设备** to compare current rates and totals. Filter by device note, address or route. Zero new bytes can mean the app ignored the HTTP proxy, used another connection or had nothing to transfer.
+
+The panel samples existing counters. It does not start a speed test or change the proxy. Changing the device or route, restarting the listener, hiding the panel or losing samples interrupts the check. If the recent list reaches its 32-row limit the panel skips the test to avoid mistaking old totals for new traffic.
+
 ## Check the route
 
 - **Portal** — Open a network service and watch the shared entry's external counters. Leave the Portal idle and run `portalproxy status` to check that the Game core has stopped. Background traffic can reset the timer.

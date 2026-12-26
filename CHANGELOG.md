@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.3
+
+- Compare new proxy and direct bytes for one device over 30 seconds. Show Xianniu replies separately.
+- Show per-device upload and download rates and filter recent rows by note, IP or route.
+- Jump to common controls on small screens and copy the active HTTP proxy address.
+- Offer a manual retry after a failed read and a login refresh after session expiry. Reset observations when the underlying connection changes.
+
 ## 0.5.2
 
 - Show shared listener permissions for the LAN and Wi-Fi interfaces even in direct mode.

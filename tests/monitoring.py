@@ -53,6 +53,14 @@ class Subscription(unittest.TestCase):
         with patch('monitor.sources',return_value=[row]),patch('monitor.read_json',return_value={}),patch('updater.status',return_value={}):
             value=monitor.snapshot()
         self.assertNotIn('secret.example',json.dumps(value));self.assertNotIn('fingerprint',json.dumps(value))
+    def test_listener_ports_are_validated_and_only_visible_while_fresh(self):
+        import time
+        for port,age,expected in [(10081,0,10081),(10082,60,None),(True,0,None),('10081',0,None),(65536,0,None)]:
+            def fixture(path,*_):
+                return {'updated_at':time.time()-age,'port':port} if 'entry-' in str(path) else {}
+            with patch('monitor.sources',return_value=[]),patch('monitor.option',return_value='0'),patch('monitor.accelerator_snapshot',return_value={}),patch('monitor.read_json',side_effect=fixture),patch('updater.status',return_value={}):
+                for item in monitor.snapshot()['entries'].values():
+                    self.assertEqual(item.get('port'),expected)
     def test_failed_refresh_retains_last_good_numbers(self):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'cache.json';path.write_text(json.dumps({'id':{'info':{'total':100},'updated_at':123}}))

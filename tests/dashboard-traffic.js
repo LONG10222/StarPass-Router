@@ -109,6 +109,67 @@ test('node controls follow the shared route and never show stale private informa
  data.node_route.busy=true;t.render(data);assert.equal(t.nodes['switch-node'].disabled,true);
  data.entries.shared.route='direct';t.render(data);assert.equal(t.nodes['node-panel'].hidden,true);
 });
+function flowFixture(){
+ const t=setup('accelerator'),a=entry(),data={entries:{accelerator:a},accelerator:native()};
+ t.root.dataset.host='192.0.2.2';a.port=10082;
+ const row={route:'socks',address:data.accelerator.device,upload:4000,download:2000};
+ a.traffic.devices=[row,{...row,address:'192.0.2.19'},{...row,route:'router'},{...row,route:'local'}];
+ function step(){t.tick(2000);t.render(data);}
+ t.render(data);t.context.startFlow();step();
+ return {t,a,data,row,step,finish(){for(let i=0;i<15;i++)step();}};
+}
+test('flow test ignores previous totals, other devices, LAN and router traffic',()=>{
+ const {t,a,finish}=flowFixture();
+ for(const row of a.traffic.devices.slice(1))row.download+=10000;
+ finish();assert.match(t.nodes['flow-result'].textContent,/未看到此设备/);
+ assert.match(t.nodes['flow-counts'].textContent,/鲜牛入口 ↑ 0 B ↓ 0 B/);
+ assert.equal(t.nodes.endpoint.textContent,'192.0.2.2:10082');
+});
+test('selected device deltas and channel replies remain separate',()=>{
+ const {t,row,data,finish}=flowFixture();
+ row.upload+=1024;row.download+=2048;data.accelerator.counters.received+=512;
+ finish();assert.match(t.nodes['flow-result'].textContent,/加速入口，同时鲜牛通道有回包/);
+ assert.match(t.nodes['flow-counts'].textContent,/1.00 KiB ↓ 2.00 KiB[\s\S]+鲜牛回包 512 B/);
+ const result=t.nodes['flow-counts'].textContent;
+ row.download+=256;t.render(data);assert.equal(t.nodes['flow-counts'].textContent,result);
+});
+test('handshake alone and unrelated replies do not imply acceleration',()=>{
+ let f=flowFixture();f.row.download+=100;f.finish();assert.match(f.t.nodes['flow-result'].textContent,/未检测到鲜牛回包/);
+ f=flowFixture();f.data.accelerator.counters.received+=10;f.finish();assert.match(f.t.nodes['flow-result'].textContent,/尚未看到此设备/);
+});
+test('interruption, truncation, device change and counter rollback invalidate the test',()=>{
+ for(const mutate of [f=>f.t.tick(9000),f=>f.a.fresh=false,f=>f.row.download--,f=>f.a.traffic.session++,
+    f=>f.data.accelerator.device='192.0.2.9',f=>f.data.accelerator.session='new',f=>f.a.route='direct',
+    f=>f.a.traffic.devices=Array(32).fill(f.row),f=>f.data.accelerator.healthy=false]){
+  const f=flowFixture();mutate(f);f.step();
+  assert.equal(f.t.nodes['flow-progress'].hidden,true);assert.match(f.t.nodes['flow-result'].textContent,/重新验流/);
+  assert.equal(f.t.nodes['flow-counts'].textContent,'');
+ }
+});
+test('starpass checks the chosen source, game checks the configured IP, direct stays direct',()=>{
+ for(const mode of ['starpass','game']){
+  const t=setup(mode),s=snapshot('off',null,null,'direct'),e=s.entries.shared;
+  t.root.dataset.client='192.0.2.17';t.nodes['flow-choice']={value:'192.0.2.18'};
+  e.traffic.devices=[];t.render(s);t.context.startFlow();t.render(s);
+  e.traffic.devices=[{address:'192.0.2.17',route:'direct',upload:50,download:10},{address:'192.0.2.18',route:'direct',upload:60,download:20}];
+  for(let i=0;i<15;i++){t.tick(2000);t.render(s);}
+  assert.match(t.nodes['flow-result'].textContent,/默认网关直连/);
+  assert.ok(t.nodes['flow-counts'].textContent.includes(mode==='game'?'直连 ↑ 50 B':'直连 ↑ 60 B'));
+ }
+});
+test('copy control is disabled for stale listeners and manual cancel discards results',()=>{
+ const f=flowFixture();f.t.context.startFlow();assert.match(f.t.nodes['flow-result'].textContent,/已取消/);
+ f.a.fresh=false;f.step();assert.equal(f.t.nodes['copy-endpoint'].disabled,true);
+ assert.doesNotMatch(f.t.nodes.endpoint.textContent,/10082/);
+});
+
+test('per-device rates keep routes separate and reset after rollback',()=>{
+ const t=setup('starpass'), row={address:'192.0.2.10',route:'starpass',upload:100,download:200};
+ const traffic={devices:[row,{...row,route:'direct'}]};
+ const r=t.context.deviceRates(traffic,{devices:[{...row,upload:80,download:100},{...row,route:'direct',download:300}]},2);
+ assert.equal(r.size,1);assert.equal(r.get(row.address+'|starpass'),'↑ 10 B/s　↓ 50 B/s');
+ assert.equal(t.context.deviceRates(traffic,null,2).size,0);
+});
 (async()=>{
  const t=setup('starpass'),c=t.context;
  c.AbortController=AbortController;c.clearTimeout=()=>{};
@@ -120,6 +181,21 @@ test('node controls follow the shared route and never show stale private informa
  c.fetch=async()=>({ok:true,headers:{get:()=>'application/json'},json:async()=>snapshot('online','ok','ok')});
  await c.refresh();assert.equal(t.nodes['api-error'].hidden,true);assert.equal(t.nodes['vpn-health'].dataset.state,'online');
  console.log('PASS hung status request times out and a new read recovers');n++;
+ c.fetch=async()=>({status:403});await c.refresh();
+ assert.equal(t.nodes.retry.hidden,false);assert.equal(t.nodes.retry.textContent,'刷新登录');
+ assert.equal(t.nodes['sync-nodes'].disabled,true);assert.equal(t.nodes['copy-endpoint'].disabled,true);
+ c.fetch=async()=>({ok:true,headers:{get:()=>'application/json'},json:async()=>snapshot('online','ok','ok')});
+ await c.refresh();assert.equal(t.nodes.retry.hidden,true);
+ n++;console.log('PASS login expiry clears stale actions and offers page reload');
+ let posts=0;
+ c.setTimeout=(fn,ms)=>{assert.equal(ms,30000);queueMicrotask(fn);return 4;};
+ c.fetch=(url,options)=>new Promise((_,fail)=>{assert.equal(options.method,'POST');posts++;options.signal.addEventListener('abort',()=>fail(options.signal.reason));});
+ await assert.rejects(c.call('switch-node'),/结果未知/);assert.equal(posts,1);
+ c.operationError('sync-status',new Error('操作失败'));t.render(snapshot('online','ok','ok'));
+ assert.equal(t.nodes['sync-status'].textContent,'操作失败');
+ console.log('PASS action timeout never replays a POST and a refresh preserves feedback');n++;
+ c.fetch=async()=>({ok:true,headers:{get:()=>'application/json'},json:async()=>snapshot('online','ok','ok')});
+ c.setTimeout=()=>4;
  const events={};let intervals=0;
  c.document.addEventListener=c.window.addEventListener=(name,fn)=>events[name]=fn;
  c.setInterval=()=>++intervals;c.session={getLocalData:()=>null};c.ui={};

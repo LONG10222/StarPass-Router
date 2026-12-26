@@ -199,13 +199,62 @@
 .starpass-app .sp-access-grid [data-tone="ok"] {color:var(--sp-good)}
 .starpass-app .sp-access small {color:var(--sp-note)}
 @media(max-width:560px){.starpass-app .sp-access-grid {grid-template-columns:1fr}}
+.starpass-app .sp-flow {display:grid;gap:9px;min-width:0;overflow-wrap:anywhere}
+.starpass-app .sp-flow .sp-head {gap:8px}
+.starpass-app .sp-flow .sp-head>div {min-width:0;flex:1 1 90px}
+.starpass-app .sp-flow .starpass-action {min-height:44px}
+.starpass-app .sp-flow small,.starpass-app .sp-device-search {color:var(--sp-note)}
+.starpass-app .sp-flow progress {width:100%;height:8px;accent-color:var(--sp-accent)}
+.starpass-app .sp-flow [data-sp="flow-result"] {font-weight:600}
+.starpass-app .sp-flow [data-sp="flow-counts"] {font-variant-numeric:tabular-nums;line-height:1.75;white-space:pre-line;color:var(--sp-accent)}
+.starpass-app .sp-flow :empty:not(button,progress,select) {display:none}
+.starpass-app .sp-flow select,.starpass-app .sp-device-search input {margin:0;padding:8px 10px;width:100%;min-width:0;max-width:100%;background:var(--sp-card);color:var(--sp-text);border:1px solid var(--sp-edge);border-radius:9px;font:inherit;min-height:42px}
+.starpass-app .sp-device-search {display:flex;align-items:center;gap:12px;margin-top:12px}
+.starpass-app .sp-device-search span {flex:none}
+.starpass-app .sp-endpoint .starpass-action {background:var(--sp-card);padding:6px 12px;min-height:40px}
+.starpass-app [data-sp="endpoint"] {user-select:all}
+.starpass-app .sp-live {padding:16px 20px;margin-bottom:12px}
+.starpass-app .sp-live-path {margin:8px 0;overflow-wrap:anywhere}
+.starpass-app .sp-live-speeds {grid-template-columns:repeat(2,minmax(0,1fr));overflow-wrap:anywhere}
+.starpass-app .sp-error {margin:0}
+.starpass-app .sp-summary {margin-top:10px}
+.starpass-app .sp-devices {max-height:440px;overflow:auto}
+.starpass-app .sp-devices>div {min-width:0;overflow-wrap:anywhere}
+.starpass-app .sp-devices small {font-variant-numeric:tabular-nums}
+.starpass-app .sp-retry {margin-top:8px}
+@media(max-width:700px){
+ .starpass-app .sp-flow select,.starpass-app .sp-device-search input {font-size:16px}
+ .starpass-app .sp-live {padding:14px}
+ .starpass-app .sp-live-path {gap:5px;padding:8px}
+ .starpass-app .sp-live-heading>strong {font-size:16px}
+ .starpass-app .sp-endpoint {flex-wrap:wrap}
+ .starpass-app .sp-endpoint strong {font-size:15px}
+ .starpass-app .starpass-mode-tabs .starpass-action {min-height:44px}
+ .starpass-app .sp-traffic-grid {grid-template-columns:minmax(0,1fr)}
+}
+.starpass-app .sp-jump {display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.starpass-app .sp-jump button {font:inherit;line-height:1.3;cursor:pointer;color:var(--sp-accent);background:var(--sp-card);border:1px solid var(--sp-edge);border-radius:10px;min-height:40px;padding:8px 14px;flex:1 1 auto}
+.starpass-app [tabindex="-1"] {scroll-margin-top:5rem}
+.starpass-app .sp-jump button:hover {border-color:var(--sp-accent)}
+.starpass-app .sp-flow {grid-template-columns:minmax(0,1fr)}
+.starpass-app .sp-flow .sp-endpoint {margin-top:0}
+.starpass-app .sp-now {font-weight:600;color:var(--sp-accent)}
+.starpass-app [data-sp="vpn-hint"] {flex-basis:100%}
+@media(min-width:850px){
+ .starpass-app .sp-flow {grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;column-gap:20px}
+ .starpass-app .sp-flow .sp-endpoint {grid-column:2;grid-row:1}
+ .starpass-app .sp-flow [data-sp="flow-progress"],.starpass-app .sp-flow [data-sp="flow-result"],.starpass-app .sp-flow [data-sp="flow-counts"] {grid-column:1/-1}
+ .starpass-app .sp-flow [data-sp="flow-choice"] {grid-column:1}
+ .starpass-app .sp-flow .sp-fallback {grid-column:2;grid-row:2}
+}
+@media(max-width:700px){.starpass-app .sp-jump button {font-size:13px;min-height:44px;padding:6px 8px}}
 </style>
 <form method="post" enctype="multipart/form-data" action="<%=pcdata(REQUEST_URI)%>" id="starpass-form">
  <input type="hidden" name="token" value="<%=pcdata(token)%>" />
  <input type="hidden" name="cbi.submit" value="1" />
  <!-- Enter in a field saves; it must never implicitly start sharing. -->
  <button type="submit" name="cbid.portalproxy_ui.1._save" value="1" hidden tabindex="-1" aria-hidden="true">保存配置</button>
- <div class="cbi-map starpass-app" id="cbi-portalproxy_ui" data-mode="<%=pcdata(self.portal_workspace)%>">
+ <div class="cbi-map starpass-app" id="cbi-portalproxy_ui" data-mode="<%=pcdata(self.portal_workspace)%>" data-host="<%=pcdata(self.portal_address)%>" data-client="<%=pcdata(self.portal_client)%>">
   <div class="starpass-brand">
    <div class="sp-wordmark"><svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#6253df"/><path d="M20 4Q21 18 36 20Q22 21 20 36Q18 22 4 20Q18 18 20 4" fill="white"/><circle cx="30" cy="10" r="2.5" fill="#9ff5dd"/></svg><h2>星渡 <span>StarPass</span></h2><small>v<span data-sp="version">…</span></small></div>
    <div class="sp-update"><button type="button" class="starpass-action" data-sp="check-update">检查更新</button><button type="button" class="starpass-action starpass-primary" data-sp="install-update" hidden>一键安装更新</button><small data-sp="update-status" role="status"></small></div>
@@ -215,8 +264,20 @@
   <nav class="starpass-mode-tabs" aria-label="用途模式">
    <% action('_mode_game', self.portal_workspace == 'game'); action('_mode_accelerator', self.portal_workspace == 'accelerator'); action('_mode_starpass', self.portal_workspace == 'starpass') %>
   </nav>
+  <div class="sp-jump" role="group" aria-label="本页快捷操作">
+   <% if self.portal_workspace == 'accelerator' then %>
+   <button type="button" data-jump="sp-accelerate">加速设置</button>
+   <% elseif self.portal_workspace == 'starpass' then %>
+   <button type="button" data-jump="sp-route">线路状态</button>
+   <% else %>
+   <button type="button" data-jump="starpass-expert">高级设置</button>
+   <% end %>
+   <button type="button" data-jump="sp-traffic">流量与设备</button>
+   <% if self.portal_workspace ~= 'accelerator' then %><button type="button" data-jump="sp-quota">订阅用量</button><% end %>
+  </div>
   <p data-sp="feature-status" class="sp-sr">正在读取服务状态</p>
   <div data-sp="api-error" class="sp-error" role="alert" hidden></div>
+  <button type="button" class="starpass-action sp-retry" data-sp="retry" hidden>立即重试</button>
   <div class="sp-summary" aria-label="当前服务">
    <span data-sp="shared-state">共享入口读取中</span><span data-sp="accel-state">加速器读取中</span>
   </div>
@@ -231,16 +292,46 @@
       if self.portal_running or self.portal_enabled then action('_stop', true) else action('_start', true) end
      elseif self.portal_starpass_enabled then action('_starpass_off',true) else action('_starpass_on',true) end %>
    </div></div>
-   <div class="sp-endpoint"><span>HTTP 代理</span><strong><%=pcdata((self.portal_workspace == 'starpass' or self.portal_configured) and (self.portal_address .. ':' .. self.portal_port) or '请先在高级设置选择设备')%></strong>
-    <% if self.portal_gateway then %><small>关闭后沿用此地址直连</small><% end %>
-   </div>
    <p data-sp="switch-warning" class="sp-hint" hidden></p>
    <p id="starpass-dirty" class="starpass-dirty" role="status" hidden>有未保存的修改，请先保存。</p>
   </section>
   <% else %><span id="starpass-dirty" hidden></span><% end %>
-  <section class="starpass-card starpass-vpn" data-sp="vpn-health" data-state="checking" role="status">
+  <% if self.portal_workspace == 'accelerator' then %>
+  <section class="sp-live" data-sp="live-card" data-state="unknown" aria-label="加速实时状态">
+   <div class="sp-live-heading"><span class="sp-live-dot" aria-hidden="true"></span><strong data-sp="live-title" role="status">正在确认加速状态</strong><span class="sp-live-tag">实时验证</span></div>
+   <p data-sp="live-detail">正在读取本机通道数据…</p>
+   <p class="sp-live-game" data-sp="live-game"></p>
+   <div class="sp-live-path"><span><strong data-sp="live-device">设备</strong><small data-sp="live-device-ip"></small></span><span aria-hidden="true">→</span><strong data-sp="live-exit">鲜牛加速线路</strong><span aria-hidden="true">→</span><span>互联网</span></div>
+   <div class="sp-live-speeds"><div><span>↑ 通道上传</span><strong data-sp="live-upload">—</strong></div><div><span>↓ 通道下载</span><strong data-sp="live-download">—</strong></div></div>
+   <p class="sp-live-proof" data-sp="live-proof"></p><small data-sp="live-scope"></small>
+  </section>
+  <% end %>
+  <section class="starpass-card sp-flow" aria-label="设备验流">
+   <div class="sp-head">
+    <div><h3>设备验流</h3>
+     <% if self.portal_workspace ~= 'starpass' then %><small data-sp="flow-device"></small><% end %>
+    </div>
+    <button type="button" class="starpass-action starpass-primary" data-sp="flow-start" disabled>30 秒验流</button>
+   </div>
+   <% if self.portal_workspace == 'starpass' then %>
+    <select data-sp="flow-choice" aria-label="选择验流设备"><option value="">选择最近接入的设备</option></select>
+   <% end %>
+   <progress data-sp="flow-progress" value="0" max="30" aria-label="验流进度" hidden></progress>
+   <div data-sp="flow-result" role="status"></div>
+   <div data-sp="flow-counts"></div>
+   <small data-sp="flow-hint">正在读取入口统计…</small>
+   <div class="sp-endpoint">
+    <span><%=self.portal_workspace == 'accelerator' and '加速代理' or '共享代理'%></span>
+    <strong data-sp="endpoint">等待入口就绪</strong>
+    <button class="starpass-action" type="button" data-sp="copy-endpoint" disabled>复制地址</button>
+    <small data-sp="copy-status" role="status"></small>
+   </div>
+   <% if self.portal_gateway then %><small class="sp-fallback">关闭后沿用此地址直连</small><% end %>
+  </section>
+  <section id="sp-route" tabindex="-1" class="starpass-card starpass-vpn" data-sp="vpn-health" data-state="checking" role="status">
    <div class="sp-verdict"><strong data-sp="vpn-title">正在读取星渡自检</strong><small data-sp="vpn-details"></small></div>
    <div class="sp-probes"><span data-sp="probe-google" hidden></span><span data-sp="probe-youtube" hidden></span></div>
+   <small class="sp-hint" data-sp="vpn-hint" hidden></small>
    <% if self.portal_workspace == 'starpass' then %>
    <div class="sp-access">
     <div class="sp-head"><strong>共享入口权限</strong><small data-sp="access-count"></small></div>
@@ -278,19 +369,9 @@
    <% end %>
   </section>
   <% if self.portal_workspace == 'accelerator' then %>
-  <section class="sp-live" data-sp="live-card" data-state="unknown" aria-label="加速实时状态">
-   <div class="sp-live-heading"><span class="sp-live-dot" aria-hidden="true"></span><strong data-sp="live-title" role="status">正在确认加速状态</strong><span class="sp-live-tag">实时验证</span></div>
-   <p data-sp="live-detail">正在读取本机通道数据…</p>
-   <p class="sp-live-game" data-sp="live-game"></p>
-   <div class="sp-live-path"><span><strong data-sp="live-device">设备</strong><small data-sp="live-device-ip"></small></span><span aria-hidden="true">→</span><strong data-sp="live-exit">鲜牛加速线路</strong><span aria-hidden="true">→</span><span>互联网</span></div>
-   <div class="sp-live-speeds"><div><span>↑ 通道上传</span><strong data-sp="live-upload">—</strong></div><div><span>↓ 通道下载</span><strong data-sp="live-download">—</strong></div></div>
-   <p class="sp-live-proof" data-sp="live-proof"></p><small data-sp="live-scope"></small>
-  </section>
+   <section id="sp-accelerate" tabindex="-1" class="starpass-card"><h3>鲜牛游戏加速</h3><div id="starpass-accelerator">正在加载游戏库…</div></section>
   <% end %>
-  <% if self.portal_workspace == 'accelerator' then %>
-   <section class="starpass-card"><h3>鲜牛游戏加速</h3><div id="starpass-accelerator">正在加载游戏库…</div></section>
-  <% end %>
-  <section class="starpass-card sp-traffic">
+  <section id="sp-traffic" tabindex="-1" class="starpass-card sp-traffic">
    <div class="sp-head"><h3>实时流量</h3><small data-sp="traffic-time"></small></div>
    <p class="sp-sr"><span data-sp="traffic-source"></span> <span data-sp="traffic-route"></span></p>
    <div class="sp-traffic-grid">
@@ -313,6 +394,7 @@
     <% end %>
    </div><small data-sp="traffic-status" role="status">正在读取入口统计…</small>
    <details open><summary>最近设备 · 按出口统计</summary>
+    <div class="sp-device-search"><input data-sp="device-filter" type="search" aria-label="筛选最近设备" placeholder="按备注、IP 或出口筛选" autocomplete="off"><span data-sp="device-count"></span></div>
     <div class="sp-devices" data-sp="devices"></div>
     <small>按来源 IP 和转发出口累计。路由器自检单列，入口响应包含代理握手。</small>
    </details>
@@ -323,7 +405,7 @@
    </details>
   <% end %>
   <% if self.portal_workspace ~= 'accelerator' then %>
-  <section class="starpass-card"><div class="starpass-brand"><h3>订阅用量</h3><button type="button" class="starpass-action" data-sp="subscriptions-refresh">刷新用量</button></div>
+  <section id="sp-quota" tabindex="-1" class="starpass-card"><div class="starpass-brand"><h3>订阅用量</h3><button type="button" class="starpass-action" data-sp="subscriptions-refresh">刷新用量</button></div>
    <div data-sp="subscriptions">正在读取订阅…</div><p data-sp="subscription-status" role="status"></p><small>用量由服务商提供。</small>
    <% if self.portal_workspace == 'starpass' then %>
     <div class="sp-sync">
@@ -336,7 +418,7 @@
   </section>
   <% end %>
   <div<% if self.portal_workspace ~= 'game' then %> hidden<% end %>>
-   <details class="starpass-card" id="starpass-expert"<% if self.errmessage or not self.portal_configured then %> open<% end %>>
+   <details class="starpass-card" tabindex="-1" id="starpass-expert"<% if self.errmessage or not self.portal_configured then %> open<% end %>>
     <summary>高级设置</summary>
     <div id="starpass-settings">
      <p>日常使用无需修改。更改后先保存，再应用。</p>
@@ -365,8 +447,13 @@
 cbi_init();
 (function () {
  'use strict';
- L.require('starpass.dashboard_v12').then(function(dashboard) {
+ L.require('starpass.dashboard_v13').then(function(dashboard) {
   dashboard.mount(document.getElementById('cbi-portalproxy_ui'), <%=require('luci.jsonc').stringify(url('admin','services','portalproxy','dashboard_api'))%>, <%=require('luci.jsonc').stringify(token)%>);
+ }).catch(function(){
+  var error=document.querySelector('[data-sp="api-error"]');
+  error.hidden=false;error.textContent='状态面板加载失败，请刷新页面重试。';
+  var retry=document.querySelector('[data-sp="retry"]');
+  retry.hidden=false;retry.onclick=function(){window.location.reload();};
  });
  var form = document.getElementById('starpass-form');
  var settings = document.getElementById('starpass-settings');
