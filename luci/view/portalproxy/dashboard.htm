@@ -191,6 +191,14 @@
  .starpass-app .sp-devices small {font-size:12px}
  .starpass-app .sp-node .sp-head {flex-wrap:wrap}
 }
+.starpass-app .sp-access {flex:1 0 100%;min-width:0;border-top:1px solid var(--sp-edge);padding-top:12px}
+.starpass-app .sp-access-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.starpass-app .sp-access-grid>div {padding:10px 12px;background:var(--sp-soft);border-radius:12px}
+.starpass-app .sp-access-grid strong {display:block;margin-top:3px;overflow-wrap:anywhere}
+.starpass-app .sp-access-grid [data-tone="warn"] {color:var(--sp-amber)}
+.starpass-app .sp-access-grid [data-tone="ok"] {color:var(--sp-good)}
+.starpass-app .sp-access small {color:var(--sp-note)}
+@media(max-width:560px){.starpass-app .sp-access-grid {grid-template-columns:1fr}}
 </style>
 <form method="post" enctype="multipart/form-data" action="<%=pcdata(REQUEST_URI)%>" id="starpass-form">
  <input type="hidden" name="token" value="<%=pcdata(token)%>" />
@@ -234,6 +242,14 @@
    <div class="sp-verdict"><strong data-sp="vpn-title">正在读取星渡自检</strong><small data-sp="vpn-details"></small></div>
    <div class="sp-probes"><span data-sp="probe-google" hidden></span><span data-sp="probe-youtube" hidden></span></div>
    <% if self.portal_workspace == 'starpass' then %>
+   <div class="sp-access">
+    <div class="sp-head"><strong>共享入口权限</strong><small data-sp="access-count"></small></div>
+    <div class="sp-access-grid">
+     <div><small>主路由局域网</small><strong data-sp="access-lan">等待读取</strong></div>
+     <div><small>软路由 Wi-Fi</small><strong data-sp="access-wifi">等待读取</strong></div>
+    </div>
+    <small data-sp="access-hint"></small>
+   </div>
    <div class="sp-node" data-sp="node-panel" hidden>
     <div class="sp-head"><strong data-sp="node-current"></strong><small data-sp="node-policy"></small></div>
     <div class="starpass-actions">
@@ -244,8 +260,15 @@
      <button type="button" class="starpass-action" data-sp="auto-node" hidden>恢复自动选择</button>
     </div>
     <small data-sp="node-counts"></small>
+    <div data-sp="campus-privacy" hidden style="margin:10px 0;line-height:1.65;overflow-wrap:anywhere">
+     <strong>校园网上游可见节点 IP 和流量特征，是否识别为代理未知</strong>
+     <div data-sp="privacy-score"></div>
+     <div data-sp="privacy-dns"></div>
+     <small>仅评估星渡入口配置。系统 DNS、直连请求和未使用代理的应用可能暴露网站域名。</small>
+    </div>
     <details data-sp="campus-details" hidden><summary>校园网策略 · 评分前五</summary>
-     <p>安全 55 · 延迟 30 · 地区 15。仅纳入开启 TLS 并校验证书的支持线路。证书指纹固定加 10 分，安全项最高 55 分。延迟取近五次同一目标成功样本的中位数。地区优先香港，其次日本。</p>
+     <p>隐私占 55 分。上游识别情况占 25 分，路由器无法核实，暂不计入总分。网站保护占 30 分，校园网组使用加密连接、核心网站 DNS 上游全部加密、无显式直连规则各占 10 分。各节点共用同一配置，分数相同。</p>
+     <p>下列得分按网站保护、延迟、地区相加，最高 75 分。只适用于获准且实际使用代理的请求。延迟取近期成功样本中位数，地区优先香港，其次日本。</p>
      <div data-sp="campus-list" style="white-space:pre-line;line-height:1.9"></div>
      <small>只列最近探测通过的候选。连续未通过表示最近 3 至 5 次对该目标的探测均未通过。切换策略会重载星渡专用核心。</small>
     </details>
@@ -342,7 +365,7 @@
 cbi_init();
 (function () {
  'use strict';
- L.require('starpass.dashboard_v11').then(function(dashboard) {
+ L.require('starpass.dashboard_v12').then(function(dashboard) {
   dashboard.mount(document.getElementById('cbi-portalproxy_ui'), <%=require('luci.jsonc').stringify(url('admin','services','portalproxy','dashboard_api'))%>, <%=require('luci.jsonc').stringify(token)%>);
  });
  var form = document.getElementById('starpass-form');

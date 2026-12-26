@@ -24,7 +24,7 @@ jobs:
           if-no-files-found: error
   release:
     needs: verify
-    if: github.event_name == 'push' && github.ref == 'refs/tags/starpass-router-v0.5.1'
+    if: github.event_name == 'push' && github.ref == 'refs/tags/starpass-router-v0.5.2'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -36,10 +36,19 @@ jobs:
       - name: Publish the tested package pair
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: |
+            ## Changes
+            - Check LAN and Wi-Fi access to the shared listener even in direct mode.
+            - See recent source IP counts separately from router health checks.
+            - Review website exposure without assuming that a certificate pin prevents upstream identification.
+            - Retry temporary subscription download failures after 15, 30 and 60 minutes.
+
+            ## Installation
+            Use the two IPKs below on an opkg-based OpenWrt or iStoreOS router. The companion package remains at 0.5.3. Verify the downloads against SHA256SUMS. [Setup instructions](https://github.com/LONG10222/StarPass-Router/blob/starpass-router-v0.5.2/README.md#quick-start).
         run: |
           cd dist
           sha256sum -c SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "StarPass Router 0.5.1" \
-            --notes "Install both IPKs on an opkg-based OpenWrt or iStoreOS router. See the README for setup. Bring your own compatible Mihomo core and subscription." \
-            luci-app-starpass_0.5.1_all.ipk xianniu-router_0.5.3_all.ipk SHA256SUMS
+            --title "StarPass Router 0.5.2" \
+            --notes "$RELEASE_NOTES" \
+            luci-app-starpass_0.5.2_all.ipk xianniu-router_0.5.3_all.ipk SHA256SUMS

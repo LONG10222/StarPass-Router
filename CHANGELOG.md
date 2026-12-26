@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.2
+
+- Show shared listener permissions for the LAN and Wi-Fi interfaces even in direct mode.
+- Count distinct recent source IPs on the shared route separately from the router's own checks.
+- Separate website exposure from unknown upstream classification. Certificate pins no longer add privacy points.
+- Serialize node updates and retry temporary download failures after 15, 30 and 60 minutes.
+
 ## 0.5.1
 
 - Add an optional Campus group with TLS eligibility, weighted routing and a five-node shortlist.

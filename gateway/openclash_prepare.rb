@@ -9,10 +9,18 @@ raise 'configuration must be a map' unless config.is_a?(Hash)
 
 campus = 'StarPass Campus'
 pin = lambda { |n| n['fingerprint'].to_s.delete(':').match?(/\A[0-9a-fA-F]{64}\z/) }
-if policy == 'pins'
-  group = config.fetch('proxy-groups').find { |g| g['name'] == campus }
-  pinned = config.fetch('proxies').select(&pin).map { |n| n['name'] }
-  group.fetch('proxies').each_with_index { |name, i| puts i if pinned.include?(name) }
+if policy == 'privacy'
+  # Report only aggregate profile properties. No node names, resolver URLs or rules.
+  group=config.fetch('proxy-groups').find { |g| g['name']==campus }
+  raise 'Missing policy' unless group
+  dns_cfg=config.fetch('dns',{})
+  upstream=Array(dns_cfg['nameserver'])
+  resolvers=upstream+Array(dns_cfg['fallback'])+Array(dns_cfg['direct-nameserver'])+
+            (dns_cfg['nameserver-policy'] || {}).values.flatten
+  encrypted=dns_cfg['enable']==true && !upstream.empty? &&
+            resolvers.all? { |s| s.is_a?(String) && s.match?(%r{\A(?:https|tls|quic)://[^/]+}i) }
+  direct=Array(config['rules']).count { |line| line.to_s.split(',').map(&:strip).include?('DIRECT') }
+  puts [encrypted ? 1 : 0,direct].join(' ')
   exit
 end
 

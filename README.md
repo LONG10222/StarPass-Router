@@ -51,7 +51,8 @@ Open **Recent devices** to see how much each client sent and received through a 
 
 - **Portal** — Open a network service and watch the shared entry's external counters. Leave the Portal idle and run `portalproxy status` to check that the Game core has stopped. Background traffic can reset the timer.
 - **PS5** — Browse the Store. Look for fresh replies on the accelerator channel. The chart below it counts all traffic through that port, including direct requests.
-- **Campus** — Select the campus policy in the StarPass panel. Compare eligible nodes by TLS configuration, median latency and region. [Scoring and fallback](docs/routing.md#campus-policy).
+- **Access** — The StarPass tab shows the subnets accepted by the shared listener even when the proxy is off. A source IP counts as recent for 60 seconds after traffic on the current route.
+- **Campus** — Select the campus policy in the StarPass panel. Review exposure by access network and compare eligible nodes by median latency and region. [Scoring and fallback](docs/routing.md#campus-policy).
 - **StarPass** — Check Google and YouTube separately. Two consecutive failed checks on the same managed route can trigger a switch. The panel records the result of the new route's end-to-end check.
 
 [How fallback works, what the counters mean and how to troubleshoot](docs/routing.md)

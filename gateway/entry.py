@@ -146,6 +146,40 @@ def sync_backend():
         except Exception:_sync_failure_until=time.monotonic()+30
 
 
+def ingress_state(allowed,networks):
+    """Compare IPv4 prefixes with the running listener. No client probes."""
+    if not networks:return 'unknown'
+    try:
+        sources=[ipaddress.IPv4Network((x['address'],x['mask']),strict=False) for x in networks]
+        if all(any(src.subnet_of(net) for net in allowed) for src in sources):
+            return 'allowed'
+        if any(src.overlaps(net) for src in sources for net in allowed):
+            return 'mixed'
+        return 'excluded'
+    except (TypeError,ValueError,KeyError,AttributeError):return 'unknown'
+
+
+def ingress_snapshot(allowed):
+    paths={'lan':'unknown','wifi':'unknown'}
+    try:
+        result=subprocess.run(['ubus','-t','2','call','network.interface','dump'],
+                              timeout=3,check=True,capture_output=True,text=True)
+        for row in json.loads(result.stdout)['interface']:
+            key=row.get('interface')
+            if key in paths:
+                paths[key]=ingress_state(allowed,row.get('ipv4-address')) if row.get('up') else 'down'
+    except (OSError,ValueError,KeyError,AttributeError,TypeError,subprocess.SubprocessError):
+        pass
+    return paths
+
+
+async def watch_ingress(server,cache):
+    while True:
+        cache.update(paths=await asyncio.to_thread(ingress_snapshot,server.allowed_networks),
+                     at=int(time.time()))
+        await asyncio.sleep(30)
+
+
 async def run(kind):
     bind=option('portalproxy','main.listen_ip')
     if not ipaddress.IPv4Address(bind).is_private or bind.startswith('127.'):raise ValueError('Set a LAN listen_ip')
@@ -164,6 +198,8 @@ async def run(kind):
     for sig in (signal.SIGTERM,signal.SIGINT):loop.add_signal_handler(sig,event.set)
     path=Path('/tmp/portalproxy/entry-'+kind+'.json');path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
     previous=None
+    ingress={}
+    watcher=asyncio.create_task(watch_ingress(server,ingress)) if kind=='shared' else None
     try:
         while not event.is_set():
             if kind=='shared':await asyncio.to_thread(sync_backend)
@@ -175,10 +211,14 @@ async def run(kind):
                 await asyncio.gather(*list(server._tasks),return_exceptions=True)
             previous=current
             value={'running':True,'route':state.route,'port':port,'updated_at':int(time.time()),'stats':server.snapshot(),'traffic':server.meter.sample()}
+            if ingress:value['ingress']=ingress
             temp=path.with_suffix('.tmp');temp.write_text(json.dumps(value));os.chmod(temp,0o600);temp.replace(path)
             try:await asyncio.wait_for(event.wait(),.5)
             except asyncio.TimeoutError:pass
     finally:
+        if watcher:
+            watcher.cancel()
+            await asyncio.gather(watcher,return_exceptions=True)
         await server.close();path.unlink(missing_ok=True)
 
 if __name__=='__main__':

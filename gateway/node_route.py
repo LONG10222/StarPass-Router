@@ -73,12 +73,26 @@ def proxy_path(name):
 LIVE = Path('/etc/portalproxy/openclash-manual.yaml')
 
 @lru_cache(maxsize=1)
-def pinned_indices(revision):
-    # Only indices leave Ruby. Keep profile names and credentials out of snapshots.
+def profile_privacy(revision):
     result=subprocess.run(['ruby',str(Path(__file__).with_name('openclash_prepare.rb')),
-                           str(LIVE),'','','','','','','pins'],
+                           str(LIVE),'','','','','','','privacy'],
                           capture_output=True,text=True,check=True,timeout=4)
-    return {int(i) for i in result.stdout.split()}
+    encrypted,direct=map(int,result.stdout.split())
+    if encrypted not in (0,1) or direct<0:raise ValueError('Bad profile summary')
+    return bool(encrypted),direct
+
+
+def exposure():
+    encrypted=direct=None
+    try:
+        st=LIVE.stat()
+        encrypted,direct=profile_privacy((st.st_ino,st.st_mtime_ns))
+    except ERRORS:pass
+    # 25 points for identification are never assumed from a protocol, node or pin.
+    # 30 assess the scope of configured website protection for admitted requests.
+    website=10+10*int(encrypted is True)+10*int(direct==0) if direct is not None else None
+    return dict(identification='unknown',website=website,dns_encrypted=encrypted,
+                direct_rules=direct)
 
 
 def median(values):
@@ -111,7 +125,7 @@ def measurements(item,url):
 
 def points(name,item):
     ms=item.get('delay')
-    return (55 if item.get('pinned') else 45,
+    return (item.get('website') or 0,
             round(30*max(0,1-ms/800),1) if ms else 0,
             {'香港':15,'日本':10,'其他地区':0}[region(name)])
 
@@ -135,10 +149,7 @@ class Route:
         self.current = group['now']
         self.fixed = group.get('fixed') or ''
         self.nodes = {}
-        pins=set()
-        if self.campus:
-            st=LIVE.stat()
-            pins=pinned_indices((st.st_ino,st.st_mtime_ns))
+        self.privacy=exposure() if self.campus else None
         self.counts=dict(ok=0,unstable=0,failed=0,unknown=0)
         for index,name in enumerate(group['all'],1):
             item = proxies.get(name,{})
@@ -149,8 +160,9 @@ class Route:
             state,delay=measurements(item,group.get('testUrl'))
             self.counts[state]+=1
             row=dict(label=f'{region(name)} · #{index:02}', protocol=protocol,
-                     delay=delay,state=state,pinned=index-1 in pins)
+                     delay=delay,state=state)
             if self.campus:
+                row['website']=self.privacy['website']
                 row['points']=points(name,row)
                 row['score']=round(sum(row['points']),1)
             self.nodes[name]=row
@@ -255,6 +267,7 @@ class Tracker:
             data.update(campus=self.route.campus,counts=self.route.counts,
                         managed=bool(self.managed and self.managed==self.route.fixed))
             if self.route.campus:
+                data['privacy']=self.route.privacy
                 data['top']=[self.route.nodes[k] for k in sorted(self.route.nodes,key=self.rank)
                              if self.route.nodes[k]['state']=='ok'][:5]
             data.update(node=self.route.nodes[self.route.current],fixed=bool(self.route.fixed),
@@ -267,7 +280,16 @@ class Tracker:
 
     def poll(self,pid,force=False):
         self.changed=False
+        resume={}
         if pid!=self.pid:
+            # A health-worker restart need not convert an automatic choice to a manual pin.
+            if pid and self.pid is None:
+                try:
+                    prev=json.loads(STATE.read_text())
+                    if (prev.get('pid')==pid and prev.get('managed') is True and not prev.get('busy')
+                            and 0<=time.time()-prev['at']<35):
+                        resume=prev.get('node') or {}
+                except ERRORS:pass
             self.__init__()
             self.pid=pid
             STATE.unlink(missing_ok=True)
@@ -283,6 +305,10 @@ class Tracker:
                 for mapping in (self.samples,self.penalty):
                     for name in list(mapping):
                         if name not in self.route.nodes:del mapping[name]
+                if (resume and self.route.campus and self.route.fixed==self.route.current
+                        and all(resume.get(k)==self.route.nodes[self.route.fixed][k] for k in ('label','protocol'))):
+                    self.managed=self.route.fixed
+                    self.rerank_at=time.time()+180
                 if self.managed!=self.route.fixed:
                     self.managed=''
                 if before and before!=self.route.current:

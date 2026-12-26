@@ -116,6 +116,22 @@ function serviceSummary(shared,accel) {
   text('switch-warning',conflict?'开启游戏共享将关闭星渡外网代理。':'');
  }
 }
+function renderAccess(shared) {
+ var view=shared.fresh&&shared.access||{}, paths=view.paths||{};
+ var route=shared.fresh&&shared.route;
+ var detail={direct:'按默认网关直连',starpass:'使用星渡规则分流',game:'仅游戏设备走代理'};
+ var statuses={excluded:'入口未放行',mixed:'仅部分网段放行',down:'接口已关闭'};
+ ['lan','wifi'].forEach(function(key){
+  var id='access-'+key, el=fieldNode(id);
+  if(!el)return;
+  var state=paths[key];
+  el.dataset.tone=state==='excluded'||state==='mixed'?'warn':state==='allowed'?'ok':'unknown';
+  text(id,state==='allowed'?'已放行 · '+(detail[route]||'出口待确认'):statuses[state]||'等待读取');
+ });
+ text('access-count',Number.isFinite(view.recent)?'近 60 秒 · '+view.recent+' 个来源 IP':'等待读取入口记录');
+ text('access-hint',!shared.fresh?'入口状态已过期，正在重试。':
+  '按共享入口实际放行的网段判断。仅统计当前出口最近有流量的来源，排除路由器自检。');
+}
 function renderVpnHealth(health,now,shared) {
  var panel=fieldNode('vpn-health');if(!panel)return;
  var labels={ok:'正常',timeout:'超时',tls:'HTTPS 异常',connect:'连接失败',unexpected:'响应异常'};
@@ -175,13 +191,18 @@ function renderRoute(route,shared) {
  if(panel.hidden){waitingUntil=0;return;}
  text('node-current','默认线路 · '+node.label+' · '+node.protocol+(node.delay?' · '+node.delay+' ms 中位数':''));
  var campus=!!route.campus, counts=route.counts;
+ var notice=fieldNode('campus-privacy');if(notice)notice.hidden=!campus;
  var section=fieldNode('campus-details');
  if(section)section.hidden=!campus;
  text('node-counts',counts?'本组 '+(counts.ok+counts.unstable+counts.failed+counts.unknown)+' 条 · 最近通过 '+counts.ok+' · 波动 '+counts.unstable+' · 连续未通过 '+counts.failed+' · 待测 '+counts.unknown:'');
+ var privacy=route.privacy||{};
+ var known=Number.isFinite(privacy.website);
+ text('privacy-score',known?'网站保护 '+privacy.website+'/30 · 仅限使用星渡入口的请求':'网站保护 · 配置待核实');
+ text('privacy-dns',!known?'配置读取失败，无法评估网站保护':(privacy.dns_encrypted?'核心网站解析配置均为加密上游':'核心存在非加密或无法确认的 DNS 上游')+' · '+privacy.direct_rules+' 条显式直连规则');
  text('campus-list',(route.top||[]).map(function(row,i){
-  return (i+1)+'. '+row.label+' · '+row.protocol+' · '+row.delay+' ms · '+row.score+' 分（'+row.points.join(' + ')+'）';
+  return (i+1)+'. '+row.label+' · '+row.protocol+' · '+row.delay+' ms · '+(known?row.score+'/75 分（'+row.points.join(' + ')+'）':'隐私未知，仅按延迟和地区排序');
  }).join('\n')||'等待本组探测');
- text('node-policy',campus?'校园网 · '+(route.fixed&&!route.managed?'手动优先':'安全 55 / 延迟 30 / 地区 15'):route.fixed?'优先使用此节点 · 故障时仍会换线':'自动选择 · 香港 → 日本 → 其他');
+ text('node-policy',campus?'校园网 · '+(route.fixed&&!route.managed?'手动优先':'隐私 55 / 延迟 30 / 地区 15'):route.fixed?'优先使用此节点 · 故障时仍会换线':'自动选择 · 香港 → 日本 → 其他');
  text('node-quality',route.checks?'近期双站通过 '+route.successes+'/'+route.checks+' · 冷却中 '+route.cooling+' 条'+(campus?'':' · 同地区优先 Hysteria2'):'');
  var events=Array.isArray(route.events)?route.events:[];
  if(events.length&&events[0].at>=requestAt&&route.at>=requestAt)waitingUntil=0;
@@ -227,6 +248,7 @@ function render(data) {
  nativeEvidence(data,data.entries&&data.entries.accelerator||{},now);
  var shared=data.entries&&data.entries.shared||{},accel=data.entries&&data.entries.accelerator||{};
  serviceSummary(shared,accel);
+ renderAccess(shared);
  renderVpnHealth(data.vpn_health||{},data.now,shared);
  renderRoute(data.node_route||{},shared);
  text('feature-status','游戏共享：'+(shared.fresh?(shared.route==='game'?'已开启':'未运行'):'读取中')+' · 鲜牛：'+(accel.fresh?(accel.route==='socks'?'运行中':'未运行'):'读取中')+' · 星渡：'+(shared.fresh?(shared.route==='starpass'?'已开启':'已关闭'):'读取中')+'。');
@@ -259,8 +281,13 @@ function render(data) {
  var sync=data.sync||{},toggle=fieldNode('daily-toggle'),syncButton=fieldNode('sync-nodes');
  daily=!!sync.daily;
  if(toggle){toggle.textContent=daily?'每日更新已开 · 关闭':'开启每日更新';toggle.disabled=busy;}
- if(syncButton)syncButton.disabled=busy||sync.phase==='running'||!shared.fresh||shared.route!=='starpass';
- text('sync-status',(sync.message||'更新前会单独测试新节点')+(sync.count?' · '+sync.count+' 个候选':'')+(sync.at?' · '+date(sync.at):''));
+ if(syncButton)syncButton.disabled=busy||sync.phase==='running'||!sync.active||!shared.fresh||shared.route!=='starpass';
+ var syncText=(sync.message||'更新前会单独测试新节点')+(sync.count?' · 订阅候选 '+sync.count+' 条':'')+(sync.at?' · '+date(sync.at):'');
+ if(sync.phase!=='running'&&daily){
+  if(!sync.active)syncText+=' · 专用核心就绪后检查更新';
+  else if(sync.retry_at)syncText+=sync.retry_at>data.now?' · 计划重试 '+date(sync.retry_at):' · 等待重试';
+ }
+ text('sync-status',syncText);
  var syncStatus=fieldNode('sync-status');if(syncStatus)syncStatus.dataset.state=sync.phase||'idle';
  var u=data.update||{};text('version',u.current||'未知');
  var message=u.message||'';
@@ -279,7 +306,7 @@ async function refresh() {
  catch(e){
   previousTraffic=previousNative=lastNativeReply=null;
   historyRates=[];plot(null,0);renderDevices({},0);
-  serviceSummary({},{});renderVpnHealth({},NaN,{});renderRoute({},{});
+  serviceSummary({},{});renderAccess({});renderVpnHealth({},NaN,{});renderRoute({},{});
   nativeEvidence({}, {}, performance.now());
   text('feature-status','服务状态暂不可用。');
   text('traffic-route','');text('traffic-time','');text('traffic-status','等待读取入口统计');
@@ -332,7 +359,7 @@ return baseclass.extend({
     text('node-response','正在提交…');
     try{
      var reply=await call(operation);
-     requestAt=reply.queued_at;waitingUntil=Date.now()+35000;
+     requestAt=reply.queued_at;waitingUntil=Date.now()+(operation.indexOf('campus-')===0?100000:35000);
      text('node-response','请求已提交，正在等待检测结果…');
     }catch(e){text('node-response',e.message);}
     finally{busy=false;}

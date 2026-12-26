@@ -201,12 +201,53 @@ class DefaultRoute(unittest.TestCase):
         self.assertEqual(sample([120,800,0,130,100]),('ok',125))
         self.assertEqual(node_route.measurements({'history':[{'delay':80,'time':'2020-01-01T00:00:00Z'}]},''),('unknown',None))
 
+    def test_ingress_by_subnet(self):
+        def state(*addresses):
+            return entry.ingress_state([entry.ipaddress.ip_network('192.168.50.0/24')],
+                [dict(address=a,mask=24) for a in addresses])
+        self.assertEqual(state('192.168.50.1'),'allowed')
+        self.assertEqual(state('192.168.60.1'),'excluded')
+        self.assertEqual(state('192.168.50.1','192.168.60.1'),'mixed')
+        self.assertEqual(state(),'unknown')
+        self.assertEqual(state('invalid'),'unknown')
+
+    def test_live_listener_uses_overlap_and_excludes_unrelated_interfaces(self):
+        allowed=[entry.ipaddress.ip_network('192.168.50.0/25')]
+        info={'interface':[{'interface':k,'up':k!='wifi','ipv4-address':[{'address':'192.168.50.2','mask':24}]}
+                           for k in ('lan','wifi','wan')]}
+        with patch('entry.subprocess.run',return_value=Mock(stdout=json.dumps(info))):
+            self.assertEqual(entry.ingress_snapshot(allowed),dict(lan='mixed',wifi='down'))
+        with patch('entry.subprocess.run',side_effect=OSError):
+            self.assertEqual(entry.ingress_snapshot(allowed),dict(lan='unknown',wifi='unknown'))
+
+    def test_recent_clients_do_not_include_router_other_routes_or_stale_samples(self):
+        rows=[dict(address=str(i),at=t,route=k) for i,t,k in
+              [(1,91,'router'),(2,91,'starpass'),(2,92,'starpass'),(3,88,'direct'),(4,20,'starpass')]]
+        data=dict(traffic=dict(devices=rows),route='starpass',ingress=dict(at=90,paths=dict(lan='allowed',wifi='excluded')))
+        self.assertEqual(monitor.access_summary(data,100),dict(recent=1,paths=dict(lan='allowed',wifi='excluded')))
+        self.assertEqual(monitor.access_summary(data,160),dict(recent=0,paths={}))
+
+    def test_privacy_never_claims_undetectability(self):
+        for encrypted,direct,expected in [(False,2,10),(True,1,20),(False,0,20),(True,0,30)]:
+            with patch('node_route.LIVE',node_route.STATE),patch('node_route.profile_privacy',return_value=(encrypted,direct)):
+                view=node_route.exposure()
+                self.assertEqual(view['website'],expected)
+                self.assertEqual(view['identification'],'unknown')
+                self.assertNotIn('paths',view)
+                self.assertEqual(node_route.points('HK',dict(website=expected,pinned=True,delay=100)),
+                                 node_route.points('HK',dict(website=expected,pinned=False,delay=100)))
+
+    def test_unreadable_profile_does_not_inflate_score(self):
+        with patch('node_route.LIVE',node_route.STATE),patch('node_route.option',return_value=''), \
+                patch('node_route.profile_privacy',side_effect=OSError):
+            self.assertIsNone(node_route.exposure()['website'])
+
     def test_campus_weights_and_verified_switch(self):
-        self.assertEqual(node_route.points('Japan',dict(pinned=True,delay=400)),(55,15,10))
-        self.assertEqual(node_route.points('HK1',dict(pinned=False,delay=800)),(45,0,15))
+        self.assertEqual(node_route.points('Japan',dict(website=10,pinned=True,delay=400)),(10,15,10))
+        self.assertEqual(node_route.points('HK1',dict(website=10,pinned=False,delay=800)),(10,0,15))
         cfg=patch('node_route.LIVE',node_route.STATE)
         cfg.start();self.addCleanup(cfg.stop)
-        pins=patch('node_route.pinned_indices',return_value=set())
+        pins=patch('node_route.exposure',return_value=dict(website=10))
         pins.start();self.addCleanup(pins.stop)
         self.t.route.campus=True
         self.t.route.refresh()
@@ -220,7 +261,7 @@ class DefaultRoute(unittest.TestCase):
     def test_campus_respects_a_manual_selection(self):
         cfg=patch('node_route.LIVE',node_route.STATE)
         cfg.start();self.addCleanup(cfg.stop)
-        pins=patch('node_route.pinned_indices',return_value=set())
+        pins=patch('node_route.exposure',return_value=dict(website=10))
         pins.start();self.addCleanup(pins.stop)
         self.t.route.campus=True
         self.fixed='Other'
@@ -264,6 +305,50 @@ class DefaultRoute(unittest.TestCase):
             self.assertEqual(node_route.pending(17),'switch-node')
             self.assertIsNone(node_route.pending(17))
             with self.assertRaises(ValueError):node_route.enqueue('another-command')
+
+class Schedule(unittest.TestCase):
+    def test_due_windows(self):
+        for phase,auto,delay in [('ok',True,86400),('error',True,86400),('error',False,30),('running',True,240)]:
+            old=dict(phase=phase,at=100)
+            self.assertFalse(sync_nodes.due(old,auto,99+delay))
+            self.assertTrue(sync_nodes.due(old,auto,100+delay))
+
+    def test_only_temporary_download_failures_schedule_early_retries(self):
+        for count,delay in enumerate((900,1800,3600,None)):
+            with patch('sync_nodes.update',side_effect=sync_nodes.TemporaryDownloadError),patch('sync_nodes.state') as state,patch('sync_nodes.time.time',return_value=100):
+                sync_nodes.worker(count)
+                opts=state.call_args.kwargs
+                if delay is None:self.assertNotIn('retry_at',opts)
+                else:
+                    self.assertEqual(opts,dict(retries=count+1,retry_at=100+delay))
+                    self.assertTrue(sync_nodes.due(dict(at=100,phase='error',**opts),True,100+delay))
+                    self.assertFalse(sync_nodes.due(dict(at=100,phase='error',**opts),True,99+delay))
+        for error in [PermissionError,sync_nodes.ssl.SSLError,ValueError]:
+            with patch('sync_nodes.update',side_effect=error),patch('sync_nodes.state') as state:
+                sync_nodes.worker()
+                self.assertNotIn('retry_at',state.call_args.kwargs)
+
+    def test_http_error_classes_and_truncated_body(self):
+        for status,body,error in [(403,b'',PermissionError),(503,b'',sync_nodes.TemporaryDownloadError),
+                                  (200,b'x',sync_nodes.TemporaryDownloadError),(404,b'',ValueError)]:
+            with patch('net.PinnedHTTPS') as conn:
+                reply=conn.return_value.getresponse.return_value
+                reply.status=status
+                reply.getheader.return_value='8'
+                reply.getheaders.return_value=[]
+                reply.read.return_value=body
+                with self.assertRaises(error):
+                    sync_nodes.download(dict(url='https://example.org/list',agent='test'))
+
+    def test_automatic_updates_respect_off_and_busy(self):
+        with patch('sync_nodes.option',return_value='1'),patch('sync_nodes.node_route.manual_pid',return_value=None),patch('sync_nodes.subprocess.Popen') as popen:
+            self.assertFalse(sync_nodes.start(True)['ok'])
+            popen.assert_not_called()
+        with tempfile.TemporaryDirectory() as tmp,patch('sync_nodes.ROOT',Path(tmp)),patch('sync_nodes.option',return_value='1'),patch('sync_nodes.node_route.manual_pid',return_value=33),patch('sync_nodes.subprocess.Popen') as popen:
+            with (Path(tmp)/'maintenance.lock').open('a') as f:
+                sync_nodes.fcntl.flock(f,sync_nodes.fcntl.LOCK_EX)
+                self.assertFalse(sync_nodes.start()['ok'])
+                popen.assert_not_called()
 
 class Maintenance(unittest.TestCase):
     def test_local_ipk_recovery_after_failed_entry(self):

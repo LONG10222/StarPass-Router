@@ -124,6 +124,23 @@ def accelerator_snapshot():
     return {'running':running,'fresh':fresh,'healthy':running and fresh and runtime.get('refresh_ok') is True,
         'session':session,'sample_at':sample_at,'counters':safe,'game':game_title,'area':area_title,'device':address,'device_name':device_name}
 
+def access_summary(value,now):
+    # A connection counter includes rejected and locally generated requests.
+    # Count distinct addresses seen on the current route, never infer a user count.
+    result=value.get('ingress') or {}
+    stamp=result.get('at')
+    paths=result.get('paths')
+    view={}
+    if isinstance(paths,dict) and isinstance(stamp,(int,float)) and -5<=now-stamp<=45:
+        view={k:paths[k] for k in ('lan','wifi') if paths.get(k) in
+              ('allowed','mixed','excluded','down','unknown')}
+    devices=value.get('traffic',{}).get('devices',[])
+    clients={row['address'] for row in devices if row.get('address') and
+             row.get('route')==value.get('route') and value.get('route') in ('direct','game','starpass')
+             and isinstance(row.get('at'),(int,float)) and 0<=now-row['at']<=60}
+    return dict(paths=view,recent=len(clients))
+
+
 def snapshot():
     rows=[];cache=read_json(CACHE)
     for row in sources():
@@ -135,6 +152,8 @@ def snapshot():
         stamp=value.get('updated_at',0)
         fresh=isinstance(stamp,(int,float)) and -5<=time.time()-stamp<=5
         entries[kind]={'fresh':fresh,'route':value.get('route','direct'),'traffic':value.get('traffic',{}) if fresh else {}}
+        if kind=='shared' and fresh:
+            entries[kind]['access']=access_summary(value,time.time())
     notes={}
     for row in read_json(NATIVE_PREFERENCES).get('devices',{}).values():
         if isinstance(row,dict) and row.get('last_ip'):
@@ -144,13 +163,14 @@ def snapshot():
             item['note']=notes.get(item['address'],'')
     sync=read_json(Path('/tmp/portalproxy/sync.json'),4096)
     sync['daily']=option('portalproxy','main.sync_daily')=='1'
-    if sync.get('phase')=='running' and time.time()-sync.get('at',0)>240:
+    if sync.get('phase')=='running' and time.time()-sync.get('at',0)>=240:
         sync.update(phase='error',message='更新未完成，请检查网络后重试')
     route=read_json(node_route.STATE,16384)
     if (not entries['shared']['fresh'] or entries['shared']['route']!='starpass'
-            or not isinstance(route.get('at'),(int,float)) or abs(time.time()-route['at'])>35):
+            or not isinstance(route.get('at'),(int,float)) or abs(time.time()-route['at'])>(100 if route.get('busy') else 35)):
         route={}
     route.pop('pid',None)
+    sync['active']=bool(route.get('node'))
     from updater import status
     return {'now':int(time.time()),'subscriptions':rows,'entries':entries,'accelerator':accelerator_snapshot(),
             'sync':sync,'node_route':route,'vpn_health':read_json(VPN_HEALTH_STATUS,4096),'update':status()}

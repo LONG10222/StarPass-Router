@@ -1,6 +1,7 @@
 """Validate a saved subscription off-line from the live entry before committing it."""
 import fcntl,json,os,socket,subprocess,sys,tempfile,time,ssl
 from pathlib import Path
+from http.client import HTTPException
 import monitor,node_route,vpn_health,net
 from entry import option
 
@@ -83,7 +84,7 @@ def commit(files,api,proxy,valid,finalize=None):
     saved={path:path.read_bytes() if path.exists() else None for path in files}
     def reload():
         api('/configs?force=true','PUT',{'path':str(LIVE)})
-    if not valid():raise ValueError('Changed profile')
+    if not proxy or not valid():raise ValueError('Changed profile')
     changed=[]
     try:
         for path,data in files.items():
@@ -133,6 +134,19 @@ def source():
     return rows[0]
 
 
+class TemporaryDownloadError(Exception):
+    pass
+
+
+def download(row):
+    try:
+        return net.request(row['url'],headers={'User-Agent':row['agent']},limit=5*1024*1024)[1]
+    except (PermissionError,ssl.SSLError):
+        raise
+    except (OSError,HTTPException) as exc:
+        raise TemporaryDownloadError from exc
+
+
 def update(dry=False):
     pid=node_route.manual_pid()
     if not pid or option('portalproxy','main.starpass_enabled')!='1':
@@ -143,7 +157,7 @@ def update(dry=False):
         raise ValueError('Unexpected source')
     before=path.read_bytes()
     state('running','正在下载订阅并检查节点')
-    _,body=net.request(row['url'],headers={'User-Agent':row['agent']},limit=5*1024*1024)
+    body=download(row)
     with tempfile.TemporaryDirectory(dir='/tmp',prefix='starpass-sync-') as tmp:
         folder=Path(tmp)
         raw=folder/'raw.yaml'
@@ -171,26 +185,62 @@ def update(dry=False):
             state('ok','节点已更新，实际入口双站复测通过',count=info['count'])
 
 
+RETRIES=(900,1800,3600)
+
+
+def due(old,auto,now):
+    stamp=old.get('at')
+    if type(stamp) not in (float,int) or stamp>now+30:return True
+    if old.get('phase')=='running':return now-stamp>=240
+    if not auto:return now-stamp>=30
+    retry=old.get('retry_at')
+    if old.get('phase')=='error' and type(retry) is int and stamp<retry<=stamp+3600:
+        return now>=retry
+    return now-stamp>=86400
+
+
 def start(auto=False):
     if auto and option('portalproxy','main.sync_daily')!='1':return
-    old=monitor.read_json(STATUS)
-    age=time.time()-old.get('at',0)
-    if 0<=age<(86400 if auto else 30) or (old.get('phase')=='running' and 0<=age<240):
-        return {'ok':False,'error':'更新正在进行或间隔不足 30 秒'}
-    subprocess.Popen([sys.executable,str(Path(__file__).resolve()),'run'],start_new_session=True,
-                     stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    if not node_route.manual_pid() or option('portalproxy','main.starpass_enabled')!='1':
+        return {'ok':False,'error':'请先开启星渡专用核心'}
+    ROOT.mkdir(parents=True,exist_ok=True,mode=0o700)
+    with open(ROOT/'maintenance.lock','a') as f:
+        try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:return {'ok':False,'error':'正在更新或切换策略，请稍后重试'}
+        old=monitor.read_json(STATUS)
+        if not due(old,auto,time.time()):
+            return {'ok':False,'error':'更新正在进行或间隔不足 30 秒'}
+        retries=old.get('retries',0) if auto and old.get('retry_at') else 0
+        if type(retries) is not int or not 0<=retries<=len(RETRIES):retries=0
+        # Inherit the open file description so the lock covers scheduling and execution.
+        try:
+            subprocess.Popen([sys.executable,str(Path(__file__).resolve()),'worker',str(f.fileno()),str(retries)],
+                             pass_fds=(f.fileno(),),start_new_session=True,stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        except OSError:return {'ok':False,'error':'无法启动更新进程'}
     return {'ok':True}
+
+
+def worker(retries=0,dry=False):
+    try:update(dry)
+    except TemporaryDownloadError:
+        fields={}
+        if retries<len(RETRIES):
+            fields=dict(retry_at=int(time.time())+RETRIES[retries],retries=retries+1)
+        state('error','下载订阅时网络中断，当前配置未变',**fields)
+    except PermissionError:state('error','订阅授权失败，请检查或替换链接')
+    except ssl.SSLError:state('error','订阅 HTTPS 证书或握手失败')
+    except TimeoutError:state('error','订阅请求超时，请检查网络')
+    except OSError:state('error','下载或切换失败，请检查 DNS、网络和服务状态')
+    except Exception:state('error','节点格式、核心或双站验证未通过，请检查原线路')
 
 
 if __name__=='__main__':
     os.umask(0o077)
     ROOT.mkdir(exist_ok=True,mode=0o700,parents=True)
-    with open(ROOT/'maintenance.lock','a') as f:
+    inherited=len(sys.argv)==4 and sys.argv[1]=='worker'
+    with (os.fdopen(int(sys.argv[2]),'a') if inherited else open(ROOT/'maintenance.lock','a')) as f:
+        if not os.path.samestat(os.fstat(f.fileno()),(ROOT/'maintenance.lock').stat()):sys.exit(1)
         try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:sys.exit(1)
-        try:update('--test' in sys.argv)
-        except PermissionError:state('error','订阅授权失败，请检查或替换链接')
-        except ssl.SSLError:state('error','订阅 HTTPS 证书或握手失败')
-        except TimeoutError:state('error','订阅请求超时，请检查网络')
-        except OSError:state('error','下载或切换失败，请检查 DNS、网络和服务状态')
-        except Exception:state('error','节点格式、核心或双站验证未通过，请检查原线路')
+        worker(int(sys.argv[3]) if inherited else 0,'--test' in sys.argv)

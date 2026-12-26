@@ -93,17 +93,28 @@ The updater checks this repository's published `starpass-router-vX.Y.Z` releases
 
 Before removing the packages, stop acceleration, turn off the active feature and remove the manual proxies from your clients. Run `opkg remove luci-app-starpass` first. Remove `xianniu-router` only if no other installation needs it. Private configuration and backups may remain on the router.
 
+## Local diagnostics and retries
+
+The shared entry reads the IPv4 prefixes of the OpenWrt interfaces named `lan` and `wifi` every 30 seconds. It compares these with the network admitted by the running listener, without sending any probes. Missing or stale data displays as unknown. This check does not test wireless isolation, firewall rules or device settings. The source count uses the latest 32 traffic rows, excluding the router's own checks and local destinations. One address may represent multiple devices.
+
+Daily refresh runs only while the dedicated core is active. After a temporary download error, the scheduler retries after 15, 30 and 60 minutes, then resumes the daily interval. Authentication errors, TLS verification errors and rejected profiles skip the short retries. Restarting the router clears the schedule kept in temporary storage. A busy installer or policy switch keeps the refresh lock until its work completes.
+
 ## Campus policy
 
 Choose 使用校园网策略 on a running dedicated core. 切回地区优先 restores the original regional policy. Both actions reload the private profile, check the shared entry and save the setting only after verification. The subscription, LAN settings and full OpenClash service stay untouched.
 
-The Campus group accepts Trojan, Hysteria2 and explicitly TLS-enabled VMess or VLESS profiles with certificate verification enabled. It excludes unsupported custom trust options. Two eligible nodes are required. This is a configuration score. It cannot establish that an operator or its certificate pins are trustworthy.
+The Campus group requires at least two eligible TLS profiles. The certificate checks are still an eligibility filter. A certificate fingerprint does not tell us whether a campus administrator can identify a proxy connection.
+
+The panel compares the configured LAN and Wi-Fi IPv4 subnets with the shared listener's admission policy. It cannot tell whether an individual app uses that listener. A blocked or unknown path receives no protection rating. A rejected proxy request does not establish whether an app retries directly.
 
 | Factor | Points |
 | --- | --- |
-| TLS configuration | 45 for certificate verification, 55 with a configured SHA-256 certificate pin |
+| Upstream identification | 25 reserved, excluded from the total. The router cannot read the operator's classification or logs. |
+| Website exposure | 10 for the encrypted Campus group, 10 if the core's configured website resolvers all use encrypted transports, 10 if there are no explicit DIRECT rules |
 | Latency | 30 at zero, decreasing linearly to zero at 800 ms |
 | Region | Hong Kong 15, Japan 10, others 0 |
+
+The reported maximum is 75. The website component is shared by all eligible exits. Its scope is limited to admitted requests using this profile. Device DNS, other applications, router DNS and custom rule providers can behave differently. Unknown profile data contributes no points and the panel withholds the total. These scores do not estimate a probability of detection.
 
 The panel uses the last five results for the group's probe URL and takes the median of positive delays. A recent pass qualifies for the shortlist. One or two misses or a mixed history ending in a miss count as intermittent. Three to five misses with no positive sample count as repeated misses. Samples older than six minutes expire. No latency sample means unknown.
 

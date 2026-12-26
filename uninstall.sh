@@ -26,7 +26,7 @@ for path in "$ROOT" "$ROOT/etc/init.d/portalproxy" "$ROOT/etc/init.d/portalproxy
     "$ROOT/usr/lib/lua/luci/view/portalproxy/onboarding.htm" "$ROOT/usr/lib/lua/luci/view/portalproxy/dashboard.htm" \
     "$ROOT/etc/config/portalproxy" "$ROOT/etc/portalproxy" \
     "$ROOT/usr/share/luci/menu.d/zz-starpass-integration.json" \
-    "$ROOT/www/luci-static/resources/starpass/accelerator_v2.js" "$ROOT/www/luci-static/resources/starpass/dashboard_v11.js"; do
+    "$ROOT/www/luci-static/resources/starpass/accelerator_v2.js" "$ROOT/www/luci-static/resources/starpass/dashboard_v12.js"; do
     safe_target "$path"
 done
 mkdir -p "${ROOT:-/tmp}"
@@ -52,7 +52,7 @@ rm -f "$ROOT/usr/lib/lua/luci/controller/portalproxy.lua" "$ROOT/usr/lib/lua/luc
 rm -f "$ROOT/usr/lib/lua/luci/view/portalproxy/onboarding.htm"
 rm -f "$ROOT/usr/lib/lua/luci/view/portalproxy/dashboard.htm"
 rm -f "$ROOT/usr/share/luci/menu.d/zz-starpass-integration.json"
-rm -f "$ROOT/www/luci-static/resources/starpass/accelerator_v2.js" "$ROOT/www/luci-static/resources/starpass/dashboard_v11.js"
+rm -f "$ROOT/www/luci-static/resources/starpass/accelerator_v2.js" "$ROOT/www/luci-static/resources/starpass/dashboard_v12.js"
 if [ "$PURGE" = 1 ]; then
     rm -f "$ROOT/etc/config/portalproxy"
     rm -rf "$ROOT/etc/portalproxy"

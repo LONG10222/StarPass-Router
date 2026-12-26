@@ -35,6 +35,25 @@ console.log(n+' total dashboard scenarios passed');
 function snapshot(state,google,youtube,route='starpass',age=1) {
  return {now:200,vpn_health:{state,results:{google,youtube},checked_at:200-age},entries:{shared:{...entry(),route}}};
 }
+test('direct mode still shows entry permissions and expires stale results',()=>{
+ const t=setup('starpass'),data=snapshot('off',undefined,undefined,'direct');
+ data.entries.shared.access={paths:{lan:'allowed',wifi:'excluded'},recent:2};
+ t.render(data);
+ assert.match(t.nodes['access-lan'].textContent,/默认网关直连/);
+ assert.match(t.nodes['access-wifi'].textContent,/未放行/);
+ assert.match(t.nodes['access-count'].textContent,/2 个来源/);
+ data.entries.shared.fresh=false;t.render(data);
+ assert.doesNotMatch(t.nodes['access-lan'].textContent,/直连/);
+ assert.doesNotMatch(t.nodes['access-count'].textContent,/2 个来源/);
+});
+test('subscription retry waits for a running dedicated core',()=>{
+ const t=setup('starpass'), data=snapshot('online','ok','ok');
+ data.sync={daily:true,active:false,phase:'error',retry_at:900};
+ t.render(data);assert.equal(t.nodes['sync-nodes'].disabled,true);
+ assert.match(t.nodes['sync-status'].textContent,/专用核心/);
+ data.sync.active=true;t.render(data);
+ assert.match(t.nodes['sync-status'].textContent,/计划重试/);
+});
 test('separate partial service failure from both probes down',()=>{
  const t=setup('starpass');
  t.render(snapshot('down','ok','timeout'));
@@ -74,10 +93,17 @@ test('node controls follow the shared route and never show stale private informa
  assert.equal(t.nodes['auto-node'].hidden,false);
  data.node_route.campus=true;data.node_route.managed=true;
  data.node_route.counts={ok:6,unstable:2,failed:1,unknown:2};
- data.node_route.top=[{label:'Japan',protocol:'Trojan',delay:90,points:[45,26.6,10],score:81.6}];
+ data.node_route.privacy={website:10,identification:'unknown',dns_encrypted:false,direct_rules:5,paths:{lan:'allowed',wifi:'excluded'}};
+ data.node_route.top=[{label:'Japan',protocol:'Trojan',delay:90,points:[10,26.6,10],score:46.6}];
  t.render(data);
  assert.match(t.nodes['node-counts'].textContent,/本组 11 条.*波动 2.*待测 2/);
- assert.match(t.nodes['campus-list'].textContent,/81.6/);
+ assert.match(t.nodes['campus-list'].textContent,/46.6\/75/);
+ assert.match(t.nodes['privacy-score'].textContent,/10\/30/);
+
+ assert.match(t.nodes['privacy-dns'].textContent,/5 条/);
+ data.node_route.privacy={};
+ t.render(data);assert.match(t.nodes['campus-list'].textContent,/隐私未知/);
+
  assert.equal(t.nodes['campus-on'].hidden,true);assert.equal(t.nodes['campus-off'].hidden,false);
  assert.equal(t.nodes['auto-node'].hidden,true);
  data.node_route.busy=true;t.render(data);assert.equal(t.nodes['switch-node'].disabled,true);
