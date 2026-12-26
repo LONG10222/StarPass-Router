@@ -101,6 +101,7 @@ def publish(state, results=None):
 def run():
     tracker = node_route.Tracker()
     previous = None
+    failures = 0
     next_check = recovery_at = 0
     starting_at = time.monotonic()
     while True:
@@ -110,6 +111,7 @@ def run():
             identity = (wanted, pid)
             now = time.monotonic()
             if identity != previous:
+                failures = 0
                 starting_at = now
                 recovery_at = next_check = 0
                 publish('checking' if wanted else 'off')
@@ -137,12 +139,16 @@ def run():
                         if not valid():
                             previous = None
                             continue
-                    healthy = all(result == 'ok' for result in results.values())
+                    if not configured() or core_pid()!=pid or proxy_address()!=proxy:
+                        previous=None
+                        continue
+                    healthy = results==dict.fromkeys(TARGETS,'ok')
+                    failures = 0 if healthy else failures+1
                     publish('online' if healthy else 'down', results)
                     if tracker.route and not action and not tracker.changed:
                         import sync_nodes
                         sync_nodes.start(auto=True)
-                    next_check = time.monotonic() + (60 if healthy else 15)
+                    next_check = time.monotonic() + (30 if healthy else 5 if failures==1 else 15)
                     if not healthy and not tracker.route and now >= recovery_at:
                         recover()
                         recovery_at = now + 60

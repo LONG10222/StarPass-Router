@@ -227,6 +227,7 @@ class Tracker:
         self.route=None
         self.penalty={}
         self.samples={}
+        self.last_good=None
         self.last_failure=''
         self.failure_time=0
         self.retry_after=0
@@ -254,6 +255,14 @@ class Tracker:
         return (('香港','日本','其他地区').index(region(name)),
                 item['protocol'].lower() not in ('hysteria2','hy2'),
                 -(sum(recent)+1)/(len(recent)+2),item['delay'] or 60001)
+
+    def recovery_rank(self,name):
+        # Recovery favors recently working exits. Healthy campus optimization
+        # still uses its original scores and hold time.
+        recent=self.samples.get(name,[])
+        reliable=(sum(recent)+1)/(len(recent)+2)
+        proven=self.last_good and self.last_good[0]==name and 0<=time.monotonic()-self.last_good[1]<=1800
+        return (not proven, -reliable, self.rank(name))
 
     def note(self,message):
         self.message=message
@@ -334,6 +343,7 @@ class Tracker:
                 self.route=Route(local_api())
                 self.managed=self.last_failure=''
                 self.rerank_at=self.retry_after=self.hold_until=0
+                self.last_good=None
                 self.penalty.clear()
                 self.note('已启用校园网策略' if self.route.campus else '已恢复地区优先策略')
                 return verify()
@@ -342,9 +352,10 @@ class Tracker:
                 return verify()
             finally:self.save()
         now=time.time()
-        bad=[k for k,v in results.items() if v!='ok']
+        bad=[k for k in ('google','youtube') if results.get(k)!='ok']
         # A single failed sample must not trigger a switch.
         self.record(route.current,not bad)
+        if not bad:self.last_good=(route.current,time.monotonic())
         if not bad and self.failure_time:
             self.note('外网恢复 · 用时 %d 秒'%max(0,now-self.failure_time))
             self.failure_time=0
@@ -381,7 +392,8 @@ class Tracker:
             if action=='auto-node':
                 target=''
             else:
-                choices=sorted((k for k in route.nodes if k!=old),key=self.rank)
+                choices=sorted((k for k in route.nodes if k!=old),
+                               key=self.recovery_rank if bad and not action else self.rank)
                 if optimizing:choices=[best]
                 ready=[n for n in choices if self.penalty.get(n,0)<=now]
                 # If all exits have failed, retry the least recently failed ones.
@@ -406,7 +418,7 @@ class Tracker:
             after=verify()
             if not valid():
                 return results
-            failed=set(after)!=set(results) or any(v!='ok' for v in after.values())
+            failed=after!={'google':'ok','youtube':'ok'}
             if not target and failed and old_pin and not bad:
                 # Automatic release or explicit release returned to a broken path.
                 # Never overwrite a concurrent user choice or a replacement core.
@@ -438,8 +450,9 @@ class Tracker:
             self.note(reason+' · '+route.nodes[old]['label']+' → '+label)
             self.hold_until=(time.time()+600 if target and not action and not route.campus else 0)
             self.record(route.current,not failed)
+            if not failed:self.last_good=(route.current,time.monotonic())
             self.last_failure=''
-            if self.failure_time and all(v=='ok' for v in after.values()):
+            if self.failure_time and not failed:
                 self.note('外网恢复 · 用时 %d 秒'%max(0,time.time()-self.failure_time))
                 self.failure_time=0
             return after

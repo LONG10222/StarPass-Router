@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """Persistent explicit LAN entries. Feature OFF means direct, never a dead port."""
+import wifi_access
 import argparse,asyncio,contextvars,ipaddress,json,os,signal,socket,struct,subprocess,sys,time,threading
 from pathlib import Path
 sys.path.insert(0,'/usr/lib/xianniu-router')
@@ -156,15 +157,14 @@ def ingress_state(allowed,networks):
         if any(src.overlaps(net) for src in sources for net in allowed):
             return 'mixed'
         return 'excluded'
-    except (TypeError,ValueError,KeyError,AttributeError):return 'unknown'
+    except (TypeError,ValueError,KeyError,IndexError,AttributeError):return 'unknown'
 
 
-def ingress_snapshot(allowed):
+def ingress_snapshot(allowed,info=None):
     paths={'lan':'unknown','wifi':'unknown'}
     try:
-        result=subprocess.run(['ubus','-t','2','call','network.interface','dump'],
-                              timeout=3,check=True,capture_output=True,text=True)
-        for row in json.loads(result.stdout)['interface']:
+        if info is None:info=wifi_access.read_bus('network.interface','dump')
+        for row in info['interface']:
             key=row.get('interface')
             if key in paths:
                 paths[key]=ingress_state(allowed,row.get('ipv4-address')) if row.get('up') else 'down'
@@ -173,11 +173,23 @@ def ingress_snapshot(allowed):
     return paths
 
 
+def admission(base):
+    info,net=wifi_access.inspect()
+    pin=wifi_access.pinned()
+    allowed=base
+    if net and str(net)==pin and not any(net.overlaps(other) for other in base):
+        allowed=base+(net,)
+    return allowed,{'paths':ingress_snapshot(allowed,info),'pinned':bool(pin),
+                    'candidate':str(net) if net else '', 'at':int(time.time())}
+
+
 async def watch_ingress(server,cache):
+    base=tuple(server.allowed_networks)
     while True:
-        cache.update(paths=await asyncio.to_thread(ingress_snapshot,server.allowed_networks),
-                     at=int(time.time()))
-        await asyncio.sleep(30)
+        allowed,view=await asyncio.to_thread(admission,base)
+        server.allowed_networks=allowed
+        cache.update(view)
+        await asyncio.sleep(10)
 
 
 async def run(kind):
@@ -199,9 +211,15 @@ async def run(kind):
     path=Path('/tmp/portalproxy/entry-'+kind+'.json');path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
     previous=None
     ingress={}
-    watcher=asyncio.create_task(watch_ingress(server,ingress)) if kind=='shared' else None
+    watcher=asyncio.create_task(watch_ingress(server,ingress))
     try:
         while not event.is_set():
+            if watcher.done():
+                # A dead ACL watcher must not leave an old permission active.
+                server.allowed_networks=(net,)
+                ingress.clear()
+                watcher.result()
+                raise RuntimeError('Listener access watcher stopped')
             if kind=='shared':await asyncio.to_thread(sync_backend)
             await asyncio.to_thread(state.refresh)
             current=state.snapshot if state.route=='socks' else state.snapshot[:2]

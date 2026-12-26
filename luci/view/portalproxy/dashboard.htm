@@ -248,13 +248,34 @@
  .starpass-app .sp-flow .sp-fallback {grid-column:2;grid-row:2}
 }
 @media(max-width:700px){.starpass-app .sp-jump button {font-size:13px;min-height:44px;padding:6px 8px}}
+.starpass-app .sp-home {display:grid;gap:10px;padding:15px 18px}
+.starpass-app .sp-home .sp-head strong {font-size:16px}
+.starpass-app .sp-recent,.starpass-app .sp-diagnostics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.starpass-app .sp-recent>div {min-width:0;background:var(--sp-soft);padding:10px 12px;border-radius:12px;overflow-wrap:anywhere}
+.starpass-app .sp-recent small,.starpass-app .sp-recent span {display:block;font-size:13px}
+.starpass-app .sp-recent small {color:var(--sp-note);margin:2px 0 6px}
+.starpass-app .sp-diagnostics {grid-template-columns:repeat(2,minmax(0,1fr));margin-top:8px}
+.starpass-app .sp-diagnostics>div {display:flex;gap:6px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--sp-edge)}
+.starpass-app .sp-home summary {cursor:pointer;color:var(--sp-accent);padding:5px 0}
+.starpass-app .sp-home [data-sp="diagnosis"] {border-top:1px solid var(--sp-edge);padding-top:12px}
+.starpass-app .sp-home .starpass-action {min-height:44px}
+.starpass-app .sp-home [data-sp="diagnosis-note"] {display:block;margin-top:10px}
+@media(max-width:700px){
+ .starpass-app .sp-home {padding:12px}
+ .starpass-app .sp-recent {grid-template-columns:minmax(0,1fr);gap:5px}
+ .starpass-app .sp-recent>div {display:grid;grid-template-columns:1fr 1fr;align-items:center;padding:7px 10px}
+ .starpass-app .sp-recent small {margin:0;font-size:12px}
+ .starpass-app .sp-recent span {grid-area:1/2/3/3;text-align:right}
+ .starpass-app .sp-home .sp-head strong {font-size:14px}
+ .starpass-app .sp-diagnostics {grid-template-columns:minmax(0,1fr);gap:0}
+}
 </style>
 <form method="post" enctype="multipart/form-data" action="<%=pcdata(REQUEST_URI)%>" id="starpass-form">
  <input type="hidden" name="token" value="<%=pcdata(token)%>" />
  <input type="hidden" name="cbi.submit" value="1" />
  <!-- Enter in a field saves; it must never implicitly start sharing. -->
  <button type="submit" name="cbid.portalproxy_ui.1._save" value="1" hidden tabindex="-1" aria-hidden="true">保存配置</button>
- <div class="cbi-map starpass-app" id="cbi-portalproxy_ui" data-mode="<%=pcdata(self.portal_workspace)%>" data-host="<%=pcdata(self.portal_address)%>" data-client="<%=pcdata(self.portal_client)%>">
+ <div class="cbi-map starpass-app" id="cbi-portalproxy_ui" data-mode="<%=pcdata(self.portal_workspace)%>" data-peer="<%=pcdata(self.portal_peer)%>" data-host="<%=pcdata(self.portal_address)%>" data-client="<%=pcdata(self.portal_client)%>">
   <div class="starpass-brand">
    <div class="sp-wordmark"><svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#6253df"/><path d="M20 4Q21 18 36 20Q22 21 20 36Q18 22 4 20Q18 18 20 4" fill="white"/><circle cx="30" cy="10" r="2.5" fill="#9ff5dd"/></svg><h2>星渡 <span>StarPass</span></h2><small>v<span data-sp="version">…</span></small></div>
    <div class="sp-update"><button type="button" class="starpass-action" data-sp="check-update">检查更新</button><button type="button" class="starpass-action starpass-primary" data-sp="install-update" hidden>一键安装更新</button><small data-sp="update-status" role="status"></small></div>
@@ -306,6 +327,28 @@
    <p class="sp-live-proof" data-sp="live-proof"></p><small data-sp="live-scope"></small>
   </section>
   <% end %>
+  <section class="starpass-card sp-home" aria-label="接入概览">
+   <div class="sp-head"><strong data-sp="quick-health" role="status">查看连接状态…</strong>
+    <button type="button" class="starpass-action" data-sp="diagnose">一键诊断</button>
+   </div>
+   <div data-sp="diagnosis" hidden>
+    <div class="sp-head"><strong>本次诊断</strong><button class="starpass-action" type="button" data-sp="diagnosis-close">收起</button></div>
+    <div class="sp-diagnostics" data-sp="diagnosis-list"></div>
+    <small data-sp="diagnosis-note" role="status"></small>
+   </div>
+   <div class="sp-recent" aria-label="近一分钟代理入口活动">
+    <% for _, key in ipairs({'game','console','browser'}) do %>
+    <div><strong data-sp="name-<%=key%>"></strong><small data-sp="address-<%=key%>"></small><span data-sp="recent-<%=key%>">等待读取</span></div>
+    <% end %>
+   </div>
+   <details>
+    <summary data-sp="wifi-summary">软路由 Wi-Fi 接入权限</summary>
+    <div class="sp-head"><small>授权仅影响星渡的两个代理入口。撤销后拒绝该网段的新连接。</small>
+     <button type="button" class="starpass-action" data-sp="wifi-toggle" disabled>放行 Wi-Fi</button>
+    </div>
+    <small data-sp="wifi-message" role="status"></small>
+   </details>
+  </section>
   <section class="starpass-card sp-flow" aria-label="设备验流">
    <div class="sp-head">
     <div><h3>设备验流</h3>
@@ -447,7 +490,7 @@
 cbi_init();
 (function () {
  'use strict';
- L.require('starpass.dashboard_v13').then(function(dashboard) {
+ L.require('starpass.dashboard_v14').then(function(dashboard) {
   dashboard.mount(document.getElementById('cbi-portalproxy_ui'), <%=require('luci.jsonc').stringify(url('admin','services','portalproxy','dashboard_api'))%>, <%=require('luci.jsonc').stringify(token)%>);
  }).catch(function(){
   var error=document.querySelector('[data-sp="api-error"]');

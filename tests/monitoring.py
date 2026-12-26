@@ -423,6 +423,14 @@ class VpnHealth(unittest.TestCase):
             self.assertEqual([c.args for c in publish.call_args_list],[('checking',),('down',failed),('online',healthy)])
             recover.assert_called_once()
 
+    def test_incomplete_startup_results_are_not_online(self):
+        with patch('node_route.manual_pid',return_value=None),patch('vpn_health.configured',return_value=True), \
+             patch('vpn_health.core_pid',return_value=42),patch('vpn_health.proxy_address',return_value='http://192.168.50.2:10081'), \
+             patch('vpn_health.verify',return_value={'google':'ok'}),patch('vpn_health.recover'), \
+             patch('vpn_health.publish') as publish,patch('vpn_health.time.sleep',side_effect=StopIteration):
+            with self.assertRaises(StopIteration):vpn_health.run()
+            self.assertEqual(publish.call_args.args[0],'down')
+
     def test_proxy_connect_success_without_target_response_is_failure(self):
         with patch('vpn_health.subprocess.run',return_value=Mock(stdout='000',returncode=35)) as run:
             self.assertEqual(vpn_health.probe('http://192.168.50.1:12345',vpn_health.TARGETS['google']),'tls')

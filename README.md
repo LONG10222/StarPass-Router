@@ -47,6 +47,12 @@ In **StarPass**, select **Verify and update nodes** to test a subscription in a 
 
 Open **Recent devices** to see how much each client sent and received through a given entry. Router probes have their own row. The console port checks the selected IPv4 address and skips the paid tunnel when the router detects a conflicting MAC address.
 
+## Two ways to reach the router
+
+Clients on the main LAN can use the existing listener address. For a separate, trusted OpenWrt access point, expand **软路由 Wi-Fi** in the dashboard. Confirm the displayed subnet and choose **放行 Wi-Fi**. Both proxy ports update within about 10 seconds. This grants the entire subnet access to the listeners. Keep it off on guest networks. [Requirements and revocation](docs/routing.md#wi-fi-access).
+
+Use **一键诊断** to check the default route, configured DNS, both listeners and PlayStation's public website. When the shared StarPass proxy is running, the diagnostic also checks Google and YouTube through it. The three activity cards show the last minute of traffic seen by the listeners.
+
 ## Check a device in 30 seconds
 
 Open **设备验流** on the relevant tab. Accelerator uses the console selected in Xianniu. Game uses the configured client. In StarPass, open a website through the shared proxy first, then choose its source IP. Use **复制地址** to copy the listener address and port.

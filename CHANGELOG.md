@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.4
+
+- Add opt-in access for a separate, password-protected Wi-Fi AP on both proxy ports. Check the saved subnet against the active interface every ten seconds.
+- Show recent entry activity for the game client, the selected console and the LuCI client.
+- Add a one-click route, DNS, listener and site diagnostic. No automatic changes to network settings.
+- Verify StarPass every 30 seconds and retry the first failure after five seconds. Use recent results to shortlist recovery candidates.
+
 ## 0.5.3
 
 - Compare new proxy and direct bytes for one device over 30 seconds. Show Xianniu replies separately.

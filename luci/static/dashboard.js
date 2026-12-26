@@ -295,7 +295,7 @@ function renderVpnHealth(health,now,shared) {
  var labels={ok:'正常',timeout:'超时',tls:'HTTPS 异常',connect:'连接失败',unexpected:'响应异常'};
  var titles={online:'星渡外网已连通',checking:'正在验证星渡连接',down:'星渡连接失败',partial:'部分服务不可用',off:'星渡代理已关闭',unavailable:'星渡自检暂无数据'};
  var age=now-health.checked_at;
- var fresh=Number.isFinite(age)&&age>=-5&&age<=95;
+ var fresh=Number.isFinite(age)&&age>=-5&&age<=60;
  var state=fresh&&Object.prototype.hasOwnProperty.call(titles,health.state)?health.state:'unavailable';
  var results=health.results||{},good=Number(results.google==='ok')+Number(results.youtube==='ok');
  if((state==='online'||state==='down')&&(!shared.fresh||shared.route!=='starpass')){
@@ -426,7 +426,125 @@ function renderDevices(traffic,now,rates){
  });
  if(!rows.length)panel.textContent=query?'没有匹配的设备':'等待设备连接';
 }
+// Each card reports observations at our listeners, never whole-device connectivity.
+var wifiView=null,wifiPending=0,diagnosedRoute=null;
+function activity(entries,address,now){
+ var labels={starpass:'星渡',game:'游戏共享',direct:'直连',socks:'鲜牛入口',local:'局域网'};
+ if(!address)return {label:'未指定',tone:'neutral'};
+ var paths=[],age=Infinity,ready=true;
+ ['shared','accelerator'].forEach(function(kind){
+  var entry=entries[kind]||{},rows=(entry.traffic||{}).devices;
+  if(!entry.fresh||!Array.isArray(rows)){ready=false;return;}
+  rows.forEach(function(row){
+   if(row.address!==address||row.route==='router'||!Number.isFinite(row.at)||!Number.isFinite(now))return;
+   var elapsed=now-row.at;
+   if(elapsed<0)return;
+   age=Math.min(age,elapsed);
+   if(elapsed>60||!Object.prototype.hasOwnProperty.call(labels,row.route))return;
+   var label=labels[row.route];
+   if(paths.indexOf(label)<0)paths.push(label);
+  });
+ });
+ if(paths.length)return {label:paths.join(' / ')+' · '+(age<5?'刚刚':Math.round(age)+' 秒前'),tone:'ok'};
+ return {label:ready?'近 60 秒未见流量':'等待读取',tone:'neutral'};
+}
+function overview(data){
+ var entries=data.entries||{},shared=entries.shared||{},accel=entries.accelerator||{},native=data.accelerator||{};
+ var clients=[['game',root.dataset.client,'Portal / 游戏设备'],['console',native.device,native.device_name||'加速设备'],['browser',root.dataset.peer,'本机浏览器']];
+ clients.forEach(function(row){
+  var key=row[0],el=fieldNode('recent-'+key);
+  if(!el)return;
+  var status=activity(entries,row[1],data.now);
+  text('name-'+key,row[2]);text('address-'+key,row[1]||'—');
+  el.dataset.tone=status.tone;el.textContent=status.label;
+ });
+ var health=data.vpn_health||{},state=fieldNode('quick-health');
+ if(state){
+  var age=data.now-health.checked_at,results=health.results||{};
+  var ok=Number.isFinite(age)&&age>=-5&&age<=60&&health.state==='online'&&results.google==='ok'&&results.youtube==='ok';
+  var wanted=data.requested||shared.route==='starpass';
+  var failed=health.state==='down'&&age>=-5&&age<=60;
+  var online=shared.fresh&&shared.route==='starpass'&&ok;
+  state.dataset.tone=online?'ok':wanted&&failed?'bad':'neutral';
+  state.textContent=!shared.fresh?'入口状态待确认':!wanted?(shared.route==='game'?'游戏共享按需运行':'共享入口直连'):
+    online?'双站检测通过':failed?'星渡连接异常 · 正在重试':shared.route!=='starpass'?'星渡入口未就绪':'外网待验证';
+ }
+ var first=shared.fresh&&shared.access&&shared.access.paths||{};
+ var second=accel.fresh&&accel.access&&accel.access.paths||{};
+ var wifi=shared.fresh&&shared.wifi||{};
+ wifiView=wifi;
+ var allowed=first.wifi==='allowed'&&second.wifi==='allowed';
+ var button=fieldNode('wifi-toggle');
+ if(button){
+  button.disabled=!!(busy||!shared.fresh||(!wifi.candidate&&!wifi.pinned)||wifiPending>Date.now());
+  button.textContent=wifi.pinned?'撤销 Wi-Fi 授权':'放行 Wi-Fi';
+ }
+ if(wifiPending&&Date.now()>=wifiPending){wifiPending=0;text('wifi-message','');}
+ var status=allowed?'两个入口已放行':first.wifi==='down'?'接口已关闭':
+  first.wifi==='excluded'&&second.wifi==='excluded'?'未放行':
+  first.wifi==='unknown'||second.wifi==='unknown'?'网段待确认':'等待两个入口同步';
+ text('wifi-summary','软路由 Wi-Fi · '+status+(wifi.candidate?' · '+wifi.candidate:''));
+ if(diagnosedRoute&&diagnosedRoute!==routeId(entries)){
+  clearDiagnosis();text('diagnosis-note','入口已改变，请重新诊断。');
+ }
+}
+function routeId(entries){
+ return JSON.stringify(['shared','accelerator'].map(function(k){
+  var e=entries[k]||{};return [e.fresh,e.route,(e.traffic||{}).session];
+ }));
+}
+function clearDiagnosis(){
+ diagnosedRoute=null;delete feedback['diagnosis-note'];
+ text('diagnosis-note','');var list=fieldNode('diagnosis-list');if(list&&list.replaceChildren)list.replaceChildren();
+}
+function renderDiagnosis(reply){
+ var list=fieldNode('diagnosis-list'),results=reply.checks;
+ if(!list||!results)throw Error('没有完整的诊断结果。');
+ list.replaceChildren();
+ var titles={route:'默认路由',dns:'本地 DNS',shared:'共享入口',accelerator:'加速入口',core:'星渡核心',sony:'PlayStation 官网',google:'Google',youtube:'YouTube'};
+ var labels={ok:'通过',off:'已关闭',skipped:'未检测',unknown:'未知',failed:'未通过',missing:'未找到',stale:'状态过期',dns:'解析失败',tls:'HTTPS 异常',timeout:'超时',connect:'连接失败',unexpected:'响应异常'};
+ Object.keys(titles).forEach(function(key){
+  var line=document.createElement('div'),value=document.createElement('strong'),status=results[key]||'unknown';
+  value.dataset.tone=status==='ok'?'ok':['off','skipped','unknown'].includes(status)?'neutral':'bad';
+  value.textContent=labels[status]||'未知';line.append(document.createTextNode(titles[key]),value);list.append(line);
+ });
+ var hint=results.route==='missing'?'先检查主路由和上游接入。':results.dns==='failed'?'本地解析异常，请先检查路由器 DNS。':
+  results.shared!=='ok'||results.accelerator!=='ok'?'入口未就绪，请查看服务状态。':
+  results.core==='failed'?'核心未启动，请查看星渡开关与订阅。':
+  reply.via_proxy&&(results.google!=='ok'||results.youtube!=='ok')?'代理检测异常，请查看线路状态与自动切换记录。':
+  results.sony!=='ok'?'官网未通过检测，请核对出口。':'请对照设备验流，确认客户端使用了代理。';
+ text('diagnosis-note',new Date(reply.at*1000).toLocaleTimeString()+' · '+(reply.via_proxy?'网站经星渡入口检测':'星渡未就绪或已关闭，跳过双站检测')+'。'+hint);
+}
+async function runDiagnosis(){
+ if(busy||loginExpired)return;
+ var btn=fieldNode('diagnose'),panel=fieldNode('diagnosis');
+ delete feedback['diagnosis-note'];clearDiagnosis();panel.hidden=false;
+ var start=routeId(lastEntries);busy=true;btn.disabled=true;
+ text('diagnosis-note','正在检查路由、DNS、入口和网站…');
+ try{
+  var reply=await call('diagnose');
+  if(start!==routeId(lastEntries))throw Error('采样期间入口变化，请重新诊断。');
+  diagnosedRoute=start;renderDiagnosis(reply);
+ }catch(e){operationError('diagnosis-note',e);}
+ finally{busy=false;btn.disabled=loginExpired;}
+}
+async function toggleWifi(){
+ if(busy||loginExpired||!wifiView||Date.now()<wifiPending)return;
+ var on=!wifiView.pinned;
+ if(on&&!wifiView.candidate)return;
+ if(!window.confirm(on?'允许 '+wifiView.candidate+' 网段的设备使用两个 HTTP 代理入口？仅在信任该 Wi-Fi 的所有用户时开启。':'撤销软路由 Wi-Fi 额外授权？已建立的连接会保留至断开。'))return;
+ delete feedback['wifi-message'];busy=true;fieldNode('wifi-toggle').disabled=true;
+ try{
+  await call(on?'wifi-on':'wifi-off');
+  wifiPending=Date.now()+12000;
+  text('wifi-message','已保存，等待两个入口同步，约 10 秒。');
+ }catch(e){operationError('wifi-message',e);}
+ finally{busy=false;refresh();}
+}
+
+var lastEntries={};
 function render(data) {
+ lastEntries=data.entries||{};overview(data);
  loginExpired=false;var retry=fieldNode('retry');if(retry)retry.hidden=true;
  var error=fieldNode('api-error');if(error){error.hidden=true;error.textContent='';}
  var kind=root.dataset.mode==='accelerator'?'accelerator':'shared';
@@ -497,6 +615,7 @@ async function refresh() {
  finally{active=false;}
 }
 function showReadError(e){
+  lastEntries={};overview({});clearDiagnosis();
   previousTraffic=previousNative=lastNativeReply=null;
   renderEndpoint({});updateFlow(null);text('flow-hint','等待恢复连接');
   ['sync-nodes','daily-toggle','install-update'].forEach(function(id){var b=fieldNode(id);if(b)b.disabled=true;});
@@ -541,6 +660,9 @@ return baseclass.extend({
   on('flow-start','click',startFlow);
   on('flow-choice','change',function(){resetFlow();updateFlow(null);refresh();});
   on('copy-endpoint','click',copyEndpoint);
+  on('diagnose','click',runDiagnosis);
+  on('diagnosis-close','click',function(){fieldNode('diagnosis').hidden=true;});
+  on('wifi-toggle','click',toggleWifi);
   on('retry','click',function(){if(loginExpired)window.location.reload();else refresh();});
   ['daily-toggle','sync-nodes'].forEach(function(id){
    var button=fieldNode(id);if(!button||!button.addEventListener)return;

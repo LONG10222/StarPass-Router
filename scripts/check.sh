@@ -7,7 +7,7 @@ export PYTHONDONTWRITEBYTECODE=1
 for suite in unit access dns ownership lifecycle selection subscription node_api openclash luci workspaces status configure service_status dashboard_api; do
     "$LUA" "tests/$suite.lua"
 done
-for suite in gateway monitoring acceleration-display coexistence packaging; do
+for suite in gateway monitoring diagnostics_ui acceleration-display coexistence packaging; do
     python3 "tests/$suite.py"
 done
 node tests/dashboard-traffic.js

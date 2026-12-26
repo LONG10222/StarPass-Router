@@ -155,8 +155,12 @@ def snapshot():
         port=value.get('port')
         if fresh and type(port) is int and 0<port<65536:
             entries[kind]['port']=port
-        if kind=='shared' and fresh:
+        if fresh:
             entries[kind]['access']=access_summary(value,time.time())
+            if kind=='shared':
+                ingress=value.get('ingress') or {}
+                if entries[kind]['access']['paths']:
+                    entries[kind]['wifi']={'candidate':ingress.get('candidate',''),'pinned':ingress.get('pinned') is True}
     notes={}
     for row in read_json(NATIVE_PREFERENCES).get('devices',{}).values():
         if isinstance(row,dict) and row.get('last_ip'):
@@ -175,7 +179,8 @@ def snapshot():
     route.pop('pid',None)
     sync['active']=bool(route.get('node'))
     from updater import status
-    return {'now':int(time.time()),'subscriptions':rows,'entries':entries,'accelerator':accelerator_snapshot(),
+    return {'requested':option('portalproxy','main.starpass_enabled')=='1',
+            'now':int(time.time()),'subscriptions':rows,'entries':entries,'accelerator':accelerator_snapshot(),
             'sync':sync,'node_route':route,'vpn_health':read_json(VPN_HEALTH_STATUS,4096),'update':status()}
 
 if __name__=='__main__':
@@ -183,6 +188,12 @@ if __name__=='__main__':
         command=sys.argv[1] if len(sys.argv)==2 else ''
         if command=='status':result=snapshot()
         elif command in ('switch-node','auto-node','probe-now','campus-on','campus-off'):result=node_route.enqueue(command)
+        elif command=='diagnose':
+            import diagnostics
+            result=diagnostics.run()
+        elif command in ('wifi-on','wifi-off'):
+            import wifi_access
+            result=wifi_access.toggle(command=='wifi-on')
         elif command=='sync-nodes':
             import sync_nodes
             result=sync_nodes.start()

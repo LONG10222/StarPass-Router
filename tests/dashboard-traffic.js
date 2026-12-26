@@ -170,6 +170,33 @@ test('per-device rates keep routes separate and reset after rollback',()=>{
  assert.equal(r.size,1);assert.equal(r.get(row.address+'|starpass'),'↑ 10 B/s　↓ 50 B/s');
  assert.equal(t.context.deviceRates(traffic,null,2).size,0);
 });
+test('home cards separate the three clients and ignore router probes and old activity',()=>{
+ const t=setup('starpass'),d=snapshot('online','ok','ok');
+ t.root.dataset.client='192.0.2.5';t.root.dataset.peer='192.0.2.6';
+ d.accelerator=native();d.entries.accelerator=entry();
+ d.entries.accelerator.traffic.devices=[{address:d.accelerator.device,route:'socks',at:199}];
+ d.entries.shared.traffic.devices=[{address:t.root.dataset.client,route:'game',at:100},
+ {address:t.root.dataset.client,route:'router',at:199},{address:t.root.dataset.peer,route:'starpass',at:190}];
+ t.render(d);assert.match(t.nodes['recent-console'].textContent,/鲜牛/);
+ assert.match(t.nodes['recent-browser'].textContent,/星渡/);assert.match(t.nodes['recent-game'].textContent,/未见流量/);
+ d.entries.accelerator.fresh=false;t.render(d);assert.match(t.nodes['recent-console'].textContent,/等待读取/);
+});
+test('dashboard only reports online with two fresh successes and the matching proxy route',()=>{
+ const t=setup('starpass');
+ t.render(snapshot('online','ok','ok'));assert.equal(t.nodes['quick-health'].dataset.tone,'ok');
+ for(const d of [snapshot('online','ok','ok','starpass',61),snapshot('down','ok','tls'),snapshot('online','ok','ok','direct')]){
+  d.requested=true;t.render(d);assert.notEqual(t.nodes['quick-health'].dataset.tone,'ok');
+ }
+});
+test('Wi-Fi access checks both listeners and allows removal even if the subnet disappeared',()=>{
+ const t=setup('game'),d=snapshot('off',undefined,undefined,'direct');
+ d.entries.shared.wifi={pinned:true};d.entries.shared.access={paths:{wifi:'allowed'}};
+ d.entries.accelerator={...entry(),access:{paths:{wifi:'excluded'}}};
+ t.render(d);assert.doesNotMatch(t.nodes['wifi-summary'].textContent,/已放行/);
+ assert.equal(t.nodes['wifi-toggle'].disabled,false);
+ d.entries.accelerator.access.paths.wifi='allowed';t.render(d);assert.match(t.nodes['wifi-summary'].textContent,/已放行/);
+});
+
 (async()=>{
  const t=setup('starpass'),c=t.context;
  c.AbortController=AbortController;c.clearTimeout=()=>{};

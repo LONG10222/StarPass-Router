@@ -260,7 +260,7 @@ if not linked then button('_update', translate('更新订阅'),
 -- Post/redirect/get prevents a browser refresh from repeating a service action.
 -- Fixed result messages only; no submitted value enters a redirect.
 local results = {
-    starpass_on = translate('星渡已开启，游戏模式已关闭。'),
+    starpass_on = translate('星渡已启动，正在核验外网连接。请查看下方双站检测结果。'),
     starpass_off = translate('星渡已关闭，代理入口继续直连。'),
     saved = translate('配置已保存。共享状态保持不变；运行中需点击“应用已保存配置”使修改生效。'),
     applied = translate('已应用保存的配置。已启用的共享会重启；已停止的共享仍保持停止。'),
@@ -408,6 +408,8 @@ form.portal_gateway = options.gateway_enabled=='1'
 form.portal_source = options.source_mode == 'openclash'
 form.portal_running = runtime and not runtime.stale or false
 form.portal_enabled = options.enabled == '1'
+local peer = http.getenv('REMOTE_ADDR') or ''
+form.portal_peer = peer:match('^%d+%.%d+%.%d+%.%d+$') and peer or ''
 form.portal_address = plain(options.listen_ip) or ''
 form.portal_port = plain(options.listen_port) or '10081'
 form.portal_idle = tonumber(options.idle_seconds) or 60

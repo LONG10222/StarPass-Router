@@ -24,6 +24,9 @@ function dashboard_api()
         end
         local operation=http.formvalue('operation')
         local commands={
+            ['diagnose']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py diagnose',
+            ['wifi-on']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py wifi-on',
+            ['wifi-off']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py wifi-off',
             ['switch-node']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py switch-node',
             ['auto-node']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py auto-node',
             ['campus-on']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py campus-on',

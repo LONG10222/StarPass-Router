@@ -55,7 +55,7 @@ If OpenClash is stopped, StarPass starts a dedicated manual instance with a sepa
 
 The dedicated rule-mode core can use a default MATCH fallback group. For eligible static selectors, node names determine the order of Hong Kong, Japan and remaining regions. The panel displays a region, group position, protocol and the latest core probe delay. A site-specific rule can take a different path.
 
-Google and YouTube checks run over HTTPS through the shared entry. Each must return 204. A healthy entry is checked about once per minute. Failures retry after about 15 seconds. After two failed checks on the same managed route, StarPass tests up to four alternative nodes per round. A new selection must pass the shared-entry check or StarPass attempts to restore the previous selection. After about ten minutes a healthy temporary selection tries to return to automatic mode. A failed return check triggers an attempt to restore the previous selection. Failed candidates cool down for two minutes unless every alternative has failed. Within each region, Hysteria2 takes priority, followed by recent success rate and delay. Other groups retain their own policies.
+Google and YouTube checks run over HTTPS through the shared entry. Each must return 204. A healthy entry is checked about every 30 seconds. The first failure retries after about five seconds, subsequent failures after about 15 seconds. After two failed checks on the same managed route, StarPass tests up to four alternative nodes per round (two for Campus). During recovery a recently verified working exit and the last ten check results help rank eligible candidates. A new selection must pass the shared-entry check or StarPass attempts to restore the previous selection. After about ten minutes a healthy temporary selection tries to return to automatic mode. A failed return check triggers an attempt to restore the previous selection. Failed candidates cool down for two minutes unless every alternative has failed. Within each region, Hysteria2 takes priority, followed by recent success rate and delay. Other groups retain their own policies.
 
 ## Subscription refresh
 
@@ -63,7 +63,7 @@ Use the dedicated StarPass core with one matching HTTPS subscription. The import
 
 Daily refresh is opt-in. It runs at the next regular health check when due, including after a reboot. Applying a change can reconnect active sessions. If Game uses the same source, its cache is replaced alongside the profile. A successful validation confirms the tested path, not every node or app.
 
-The device panel shows the last twelve device and route combinations. Totals start with the entry process and may include HTTP handshake bytes. Requests originating from the router address are listed separately. A device note follows the last known address and does not authenticate the client.
+The device panel shows the latest 32 device and route combinations. Totals start with the entry process and may include HTTP handshake bytes. Requests originating from the router address are listed separately. A device note follows the last known address and does not authenticate the client.
 
 ## Troubleshooting
 
@@ -95,9 +95,21 @@ Before removing the packages, stop acceleration, turn off the active feature and
 
 ## Local diagnostics and retries
 
-The shared entry reads the IPv4 prefixes of the OpenWrt interfaces named `lan` and `wifi` every 30 seconds. It compares these with the network admitted by the running listener, without sending any probes. Missing or stale data displays as unknown. This check does not test wireless isolation, firewall rules or device settings. The source count uses the latest 32 traffic rows, excluding the router's own checks and local destinations. One address may represent multiple devices.
+The shared entry reads the IPv4 prefixes of the OpenWrt interfaces named `lan` and `wifi` about every ten seconds. It compares these with the network admitted by the running listener, without sending any probes. Missing or stale data displays as unknown. This check does not test wireless isolation, firewall rules or device settings. The source count uses the latest 32 traffic rows, excluding the router's own checks and local destinations. One address may represent multiple devices.
 
 Daily refresh runs only while the dedicated core is active. After a temporary download error, the scheduler retries after 15, 30 and 60 minutes, then resumes the daily interval. Authentication errors, TLS verification errors and rejected profiles skip the short retries. Restarting the router clears the schedule kept in temporary storage. A busy installer or policy switch keeps the refresh lock until its work completes.
+
+## Wi-Fi access
+
+The optional permission covers the private IPv4 prefix of a separate, static interface named `wifi` with a single /24 to /30 address. It must be a protected AP, with no upstream default route or overlap with another active network. The router must already be reachable from that subnet. The main listener address stays the same.
+
+Access defaults to off. **放行 Wi-Fi** saves the approved prefix in the router's private StarPass directory. Neither DHCP, DNS nor firewall rules are changed. A missing interface, an open AP or a different prefix stops new Wi-Fi connections at the next check. **撤销 Wi-Fi 授权** clears the saved prefix. Existing connections can finish. This is a subnet rule, not device authentication.
+
+## One-click diagnostics
+
+**一键诊断** runs fixed tests after an authenticated button press. It checks for an IPv4 default route, asks the configured resolver for the PlayStation website address and opens a TCP connection to each listener. The website test uses the shared StarPass proxy if active and direct HTTPS when StarPass is off. The direct check does not start Game or spend accelerator time. A website response cannot confirm account login or gameplay. Google and YouTube checks are skipped when StarPass is off or the proxy is not ready.
+
+The device cards use the configured Game client, the selected console, and the browser's source address. These cards only show traffic observed through the two entries in the last 60 seconds. NAT can merge several clients under one source address.
 
 ## Campus policy
 
