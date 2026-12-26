@@ -10,6 +10,7 @@ import time
 
 from entry import option
 import node_route
+import quality
 
 STATUS = Path('/tmp/portalproxy/vpn-health.json')
 ENTRY = STATUS.with_name('entry-shared.json')
@@ -92,6 +93,12 @@ def publish(state, results=None):
     temp.write_text(json.dumps({'state': state, 'checked_at': now, 'results': results or {}}))
     temp.chmod(0o600)
     temp.replace(STATUS)
+    evidence = results
+    if state == 'down' and previous.get('state') != 'down':
+        from diagnostics import route_test
+        evidence = dict(results or {}, route=route_test())
+    if state != previous.get('state') or (results or {}) != previous.get('results'):
+        quality.record(state, evidence)
     if state != previous.get('state') and state in ('online', 'down'):
         message = ('Google and YouTube reachable through StarPass' if state == 'online'
                    else 'StarPass cannot reach all Internet check targets; retrying')

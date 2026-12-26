@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.5
+
+- Keep 100 recent health events in RAM, including recovery times, switch reasons and manual checks.
+- Add per-MAC preferences for new connections on both explicit proxy ports. Saved devices can be configured offline.
+- Display connection, quota and expiry warnings in all three workspaces. Sound is opt-in per page.
+
 ## 0.5.4
 
 - Add opt-in access for a separate, password-protected Wi-Fi AP on both proxy ports. Check the saved subnet against the active interface every ten seconds.

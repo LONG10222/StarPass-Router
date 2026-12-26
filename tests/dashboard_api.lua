@@ -26,3 +26,9 @@ for _,op in ipairs({'diagnose','wifi-on','wifi-off','check-update','install-upda
  run('POST','root',{operation=op,token='secret'});assert(#calls==1 and output.ok)
 end
 print('Dashboard API: root, method, CSRF and fixed command routing passed')
+for _,p in ipairs({{'020000001111','game;id'},{'0200000;1111','game'},{'02000000111','direct'}}) do
+ run('POST','root',{operation='device-rule',token='secret',mac=p[1],mode=p[2]})
+ assert(status==400 and #calls==0)
+end
+run('POST','root',{operation='device-rule',token='secret',mac='020000001111',mode='starpass'})
+assert(#calls==1 and calls[1]:find('monitor.py device-rule 020000001111 starpass',1,true))

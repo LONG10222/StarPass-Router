@@ -447,6 +447,8 @@ class Tracker:
             reason='恢复自动选择' if not target else '手动换线' if action else '连续检测失败，自动换线'
             if optimizing:reason='校园网评分择优'
             self.managed=target if target and not action and route.campus else ''
+            import quality
+            quality.record('optimize' if optimizing else 'auto' if not target else 'manual' if action else 'recovery')
             self.note(reason+' · '+route.nodes[old]['label']+' → '+label)
             self.hold_until=(time.time()+600 if target and not action and not route.campus else 0)
             self.record(route.current,not failed)

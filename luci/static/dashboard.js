@@ -28,9 +28,9 @@ function bytes(n) {
  var units=['B','KiB','MiB','GiB','TiB'],i=0;while(n>=1024&&i<4){n/=1024;i++;}return n.toFixed(i?2:0)+' '+units[i];
 }
 function date(n) {return n===0?'长期有效':Number.isFinite(n)&&n>0?new Date(n*1000).toLocaleString():'未提供';}
-async function call(operation) {
+async function call(operation,fields) {
  var options={credentials:'same-origin',cache:'no-store',redirect:'manual'};
- if(operation){options.method='POST';options.headers={'Content-Type':'application/x-www-form-urlencoded'};options.body=new URLSearchParams({token:token,operation:operation}).toString();}
+ if(operation){options.method='POST';options.headers={'Content-Type':'application/x-www-form-urlencoded'};options.body=new URLSearchParams(Object.assign({token:token,operation:operation},fields)).toString();}
  // Bound status reads, including the body. Never automatically repeat a POST.
  var controller=new AbortController();
  var deadline=setTimeout(function(){controller.abort();},operation?30000:8000);
@@ -543,7 +543,107 @@ async function toggleWifi(){
 }
 
 var lastEntries={};
+var lastEvents='',previousAlert='',sound=null,clients=[],rulePending=false;
+function beep(){
+ if(!sound||sound.state!=='running')return;
+ var tone=sound.createOscillator(),gain=sound.createGain(),at=sound.currentTime;
+ tone.frequency.value=660;gain.gain.setValueAtTime(0.06,at);gain.gain.exponentialRampToValueAtTime(0.001,at+0.25);
+ tone.connect(gain);gain.connect(sound.destination);tone.start(at);tone.stop(at+0.26);
+}
+async function toggleSound(){
+ var button=fieldNode('sound');
+ try{
+  if(sound){await sound.close();sound=null;}
+  else{sound=new (window.AudioContext||window.webkitAudioContext)();await sound.resume();beep();}
+  button.setAttribute('aria-pressed',String(!!sound));
+  button.textContent=sound?'关闭提示音':'开启提示音';
+ }catch(e){sound=null;button.textContent='浏览器不支持提示音';button.disabled=true;}
+}
+function renderAlerts(data){
+ var messages=[],h=data.vpn_health||{},r=h.results||{},now=data.now;
+ var active=data.requested||(data.entries&&data.entries.shared||{}).route==='starpass';
+ if(active){
+  if(!(now-h.checked_at>=-5&&now-h.checked_at<=60)||h.state==='unavailable')messages.push('星渡自检暂无有效结果，请运行一键诊断');
+  else if(h.state==='down'){
+   var route=data.node_route||{},counts=route.counts||{};
+   var total=['ok','unstable','failed','unknown'].reduce(function(sum,key){return sum+(counts[key]||0);},0);
+   if(total>0&&route.cooling===total)messages.push('全部候选线路近期检测失败，等待重试');
+   var targets=['google','youtube'].filter(function(k){return r[k]&&r[k]!=='ok';});
+   messages.push(targets.length?targets.map(function(k){return k==='google'?'Google':'YouTube';}).join('、')+' 检测失败，正在重试':'星渡入口或核心未就绪');
+  }
+ }
+ if(data.sync&&data.sync.phase==='error')messages.push('订阅更新失败，请检查订阅');
+ (data.subscriptions||[]).forEach(function(row){
+  var info=row.info||{};
+  if(!row.starpass&&!row.game)return;
+  if(info.expire>0&&info.expire<=now)messages.push(row.title+' · 上次记录显示订阅已过期');
+  if(info.total>0&&info.upload+info.download>=info.total)messages.push(row.title+' · 上次记录显示流量已用完');
+ });
+ var message=messages.join('。'),panel=fieldNode('alert');
+ if(panel){
+  panel.hidden=!message;
+  if(previousAlert!==message){panel.textContent=message;previousAlert=message;if(message)beep();}
+ }
+}
+function renderHistory(data){
+ var q=data.quality||{},events=q.events||[],panel=fieldNode('timeline');
+ text('quality-summary','网络记录与提醒 · '+events.length+' 条'+(q.since&&data.now>=q.since?' · 异常 '+(data.now-q.since)+' 秒':''));
+ var key=JSON.stringify(events);
+ if(!panel||!panel.replaceChildren||lastEvents===key)return;
+ var names={online:'星渡检测通过',down:'星渡检测失败',checking:'正在检测',off:'星渡已关闭',unavailable:'自检异常',manual:'手动换线',auto:'恢复自动选择',recovery:'连续失败，自动换线',optimize:'校园网择优换线',diagnosis:'一键诊断'};
+ var checks={route:'默认路由',dns:'DNS',core:'核心',shared:'共享入口',accelerator:'加速入口',sony:'PlayStation',google:'Google',youtube:'YouTube'};
+ var results={ok:'正常',timeout:'超时',tls:'HTTPS 异常',connect:'连接失败',unexpected:'响应异常',missing:'缺失',stale:'过期',unknown:'未知',failed:'失败',dns:'解析失败'};
+ panel.replaceChildren();
+ if(!events.length)panel.textContent='暂无记录。运行一键诊断可保存当前结果。';
+ events.forEach(function(event){
+  var box=document.createElement('div'),detail=document.createElement('small');
+  box.textContent=date(event.at)+' · '+(names[event.event]||'状态变化')+(Number.isFinite(event.seconds)?' · 恢复用时 '+event.seconds+' 秒':'');
+  var values=event.checks||{};
+  detail.textContent=Object.keys(checks).filter(function(k){return results[values[k]];}).map(function(k){return checks[k]+' '+results[values[k]];}).join(' · ');
+  if(event.event==='down'&&!values.google&&!values.youtube)detail.textContent='入口或核心未就绪 '+detail.textContent;
+  if(detail.textContent)box.append(detail);panel.append(box);
+ });
+ lastEvents=key;
+}
+function selectClient(){
+ var client=fieldNode('rule-client'),mode=fieldNode('rule-mode');
+ var row=clients.find(function(item){return item.mac===client.value;});
+ mode.value=row?row.mode:'follow';
+ mode.disabled=!row;fieldNode('rule-save').disabled=!row;
+ text('rule-status',row?'当前策略：'+mode.options[mode.selectedIndex].textContent+' · '+(row.address||'暂未识别到设备'):'请让设备通过代理入口访问一次，再查看列表。');
+}
+function renderRules(rows){
+ var client=fieldNode('rule-client');
+ if(!client||!client.replaceChildren||rulePending||!Array.isArray(rows))return;
+ text('policy-summary','设备策略 · 已设置 '+rows.filter(function(row){return row.mode!=='follow';}).length+' 台');
+ if(client.options.length&&JSON.stringify(rows)===JSON.stringify(clients))return;
+ var selected=client.value,draft=fieldNode('rule-mode').value;
+ var old=clients.find(function(row){return row.mac===selected;});
+ clients=rows;client.replaceChildren();
+ rows.forEach(function(row){
+  var opt=document.createElement('option');opt.value=row.mac;
+  opt.textContent=(row.note||row.address||'离线设备')+' · '+row.mac.match(/../g).join(':');
+  client.append(opt);
+ });
+ if(!rows.length){var empty=document.createElement('option');empty.textContent='暂无可识别设备';client.append(empty);}
+ client.disabled=!rows.length;
+ if(rows.some(function(row){return row.mac===selected;}))client.value=selected;
+ selectClient();
+ if(old&&rows.some(function(row){return row.mac===selected&&row.mode===old.mode;}))fieldNode('rule-mode').value=draft;
+}
+async function saveRule(){
+ var client=fieldNode('rule-client'),mode=fieldNode('rule-mode'),button=fieldNode('rule-save');
+ if(rulePending||busy||loginExpired||!client.value)return;
+ rulePending=client.disabled=mode.disabled=button.disabled=true;
+ try{
+  await call('device-rule',{mac:client.value,mode:mode.value});
+  clients.forEach(function(row){if(row.mac===client.value)row.mode=mode.value;});
+  text('rule-status','已保存 · '+mode.options[mode.selectedIndex].textContent+'，新连接生效。');
+ }catch(e){text('rule-status',e.message);}
+ finally{rulePending=client.disabled=mode.disabled=button.disabled=false;refresh();}
+}
 function render(data) {
+ renderAlerts(data);renderHistory(data);renderRules(data.rules);
  lastEntries=data.entries||{};overview(data);
  loginExpired=false;var retry=fieldNode('retry');if(retry)retry.hidden=true;
  var error=fieldNode('api-error');if(error){error.hidden=true;error.textContent='';}
@@ -660,6 +760,9 @@ return baseclass.extend({
   on('flow-start','click',startFlow);
   on('flow-choice','change',function(){resetFlow();updateFlow(null);refresh();});
   on('copy-endpoint','click',copyEndpoint);
+  on('sound','click',toggleSound);
+  on('rule-client','change',selectClient);
+  on('rule-save','click',saveRule);
   on('diagnose','click',runDiagnosis);
   on('diagnosis-close','click',function(){fieldNode('diagnosis').hidden=true;});
   on('wifi-toggle','click',toggleWifi);

@@ -4,6 +4,8 @@ import hashlib,ipaddress,json,os,re,subprocess,sys,time
 from pathlib import Path
 from entry import option
 import node_route
+import device_rules
+import quality
 from net import request
 from vpn_health import STATUS as VPN_HEALTH_STATUS
 CACHE=Path('/etc/portalproxy/subscription-usage.json')
@@ -141,6 +143,13 @@ def access_summary(value,now):
     return dict(paths=view,recent=len(clients))
 
 
+def device_notes():
+    known=read_json(NATIVE_PREFERENCES).get('devices',{})
+    if not isinstance(known,dict):return {}
+    return {device_rules.key(mac):clean_title(row.get('note',''))
+            for mac,row in known.items() if isinstance(row,dict) and device_rules.key(mac) and clean_title(row.get('note',''))}
+
+
 def snapshot():
     rows=[];cache=read_json(CACHE)
     for row in sources():
@@ -161,13 +170,13 @@ def snapshot():
                 ingress=value.get('ingress') or {}
                 if entries[kind]['access']['paths']:
                     entries[kind]['wifi']={'candidate':ingress.get('candidate',''),'pinned':ingress.get('pinned') is True}
-    notes={}
-    for row in read_json(NATIVE_PREFERENCES).get('devices',{}).values():
-        if isinstance(row,dict) and row.get('last_ip'):
-            notes[row['last_ip']]=clean_title(row.get('note',''))
+    names=device_notes()
+    neighbors=device_rules.neighbors()
+    addresses={option('portalproxy','main.client_ip')}
     for entry in entries.values():
         for item in entry['traffic'].get('devices',[]):
-            item['note']=notes.get(item['address'],'')
+            if item.get('route')!='router':addresses.add(item['address'])
+            item['note']=names.get(neighbors.get(item['address']),'')
     sync=read_json(Path('/tmp/portalproxy/sync.json'),4096)
     sync['daily']=option('portalproxy','main.sync_daily')=='1'
     if sync.get('phase')=='running' and time.time()-sync.get('at',0)>=240:
@@ -179,8 +188,11 @@ def snapshot():
     route.pop('pid',None)
     sync['active']=bool(route.get('node'))
     from updater import status
-    return {'requested':option('portalproxy','main.starpass_enabled')=='1',
-            'now':int(time.time()),'subscriptions':rows,'entries':entries,'accelerator':accelerator_snapshot(),
+    native=accelerator_snapshot()
+    addresses.add(native.get('device',''))
+    return {'quality':quality.read(),'rules':device_rules.view(addresses,names),
+            'requested':option('portalproxy','main.starpass_enabled')=='1',
+            'now':int(time.time()),'subscriptions':rows,'entries':entries,'accelerator':native,
             'sync':sync,'node_route':route,'vpn_health':read_json(VPN_HEALTH_STATUS,4096),'update':status()}
 
 if __name__=='__main__':
@@ -191,6 +203,9 @@ if __name__=='__main__':
         elif command=='diagnose':
             import diagnostics
             result=diagnostics.run()
+            if result.get('ok'):quality.record('diagnosis',result['checks'])
+        elif len(sys.argv)==4 and sys.argv[1]=='device-rule':
+            result=device_rules.save(sys.argv[2],sys.argv[3],device_notes())
         elif command in ('wifi-on','wifi-off'):
             import wifi_access
             result=wifi_access.toggle(command=='wifi-on')

@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Persistent explicit LAN entries. Feature OFF means direct, never a dead port."""
 import wifi_access
+import device_rules
 import argparse,asyncio,contextvars,ipaddress,json,os,signal,socket,struct,subprocess,sys,time,threading
 from pathlib import Path
 sys.path.insert(0,'/usr/lib/xianniu-router')
@@ -88,6 +89,8 @@ class SwitchingCore:
         if selected[0]=='game' and client not in ('127.0.0.1',option('portalproxy','main.client_ip')):
             selected=('direct',None,'')
         if selected[0]=='socks' and (len(snapshot)!=4 or client!=snapshot[3]):
+            selected=('direct',None,'')
+        if selected[0] != 'direct' and not await asyncio.to_thread(device_rules.permits, client, selected[0]):
             selected=('direct',None,'')
         self.selected.set(selected)
         select_route(selected[0])

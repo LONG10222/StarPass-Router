@@ -232,3 +232,17 @@ test('Wi-Fi access checks both listeners and allows removal even if the subnet d
  assert.equal(intervals,2);console.log('PASS back-forward cache resumes exactly one polling timer');n++;
  console.log(n+' total dashboard scenarios passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+test('failed paths, subscription warnings and recovery clear on fresh evidence',()=>{
+ const t=setup('starpass'),d=snapshot('down','ok','timeout');
+ d.node_route={counts:{failed:2},cooling:2};d.quality={since:159,events:[{event:'down',at:159}]};
+ t.render(d);
+ assert.match(t.nodes.alert.textContent,/YouTube/);
+ assert.match(t.nodes.alert.textContent,/全部候选/);
+ assert.match(t.nodes['quality-summary'].textContent,/41 秒/);
+ t.render(snapshot('online','ok','ok'));
+ assert.equal(t.nodes.alert.hidden,true);
+ const off=snapshot('off',undefined,undefined,'direct');
+ off.subscriptions=[{title:'Demo',starpass:true,info:{expire:120,total:200,upload:50,download:151}}];
+ t.render(off);
+ assert.match(t.nodes.alert.textContent,/已过期/);assert.match(t.nodes.alert.textContent,/流量已用完/);
+});

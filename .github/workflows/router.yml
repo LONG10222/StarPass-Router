@@ -24,7 +24,7 @@ jobs:
           if-no-files-found: error
   release:
     needs: verify
-    if: github.event_name == 'push' && github.ref == 'refs/tags/starpass-router-v0.5.4'
+    if: github.event_name == 'push' && github.ref == 'refs/tags/starpass-router-v0.5.5'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -38,16 +38,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_NOTES: |
             ## Changes
-            - Optionally admit a pinned, protected Wi-Fi subnet on both explicit proxy entries.
-            - Diagnose routing, DNS, listener availability and PlayStation connectivity from LuCI.
-            - Check the console, Portal and browser separately. Retry failed startup checks earlier.
+            - Review the last 100 connection events, recovery times and diagnostic results.
+            - Limit a device to a specific mode by MAC address or keep it on the default route.
+            - See connection and subscription alerts in LuCI with optional sound.
 
             ## Installation
-            Use the two IPKs below on an opkg-based OpenWrt or iStoreOS router. The companion package remains at 0.5.3. Verify the downloads against SHA256SUMS. [Setup instructions](https://github.com/LONG10222/StarPass-Router/blob/starpass-router-v0.5.4/README.md#quick-start).
+            Use the two IPKs below on an opkg-based OpenWrt or iStoreOS router. The companion package remains at 0.5.3. Verify the downloads against SHA256SUMS. [Setup instructions](https://github.com/LONG10222/StarPass-Router/blob/starpass-router-v0.5.5/README.md#quick-start).
         run: |
           cd dist
           sha256sum -c SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "StarPass Router 0.5.4" \
+            --title "StarPass Router 0.5.5" \
             --notes "$RELEASE_NOTES" \
-            luci-app-starpass_0.5.4_all.ipk xianniu-router_0.5.3_all.ipk SHA256SUMS
+            luci-app-starpass_0.5.5_all.ipk xianniu-router_0.5.3_all.ipk SHA256SUMS

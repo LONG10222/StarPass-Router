@@ -53,6 +53,22 @@ Clients on the main LAN can use the existing listener address. For a separate, t
 
 Use **一键诊断** to check the default route, configured DNS, both listeners and PlayStation's public website. When the shared StarPass proxy is running, the diagnostic also checks Google and YouTube through it. The three activity cards show the last minute of traffic seen by the listeners.
 
+## Troubleshoot a drop
+
+Open **网络记录与提醒** on the dashboard. The router keeps the last 100 health changes, line switches and manual diagnostics in RAM until reboot. An outage starts at the first failed StarPass check and ends when both sites pass. Turning StarPass off cancels the timer. A failed check records the local default route when the failure starts. Run **一键诊断** during the outage for a DNS and listener check.
+
+The dashboard flags failed checks, unsuccessful subscription updates and expired or depleted plans. Account warnings depend on the last usage refresh. Click **开启提示音** to hear new alerts while this page is active. No external notification service is required.
+
+## Set a device preference
+
+1. Open **设备策略**. Pick a saved device or send a request through either proxy port to populate the list. Match the MAC shown on the device.
+2. Select **跟随入口** (default), **始终直连** (direct), or allow just Game, StarPass or the accelerator. Click **保存策略** and reconnect the app.
+3. To remove a preference, save **跟随入口**. Preferences survive a router reboot.
+
+Preferences only narrow existing access for new HTTP proxy connections. A different mode or an inactive service uses the default route. Game still requires the configured client and acceleration still requires the selected console on its own port. Saving a preference never starts a service.
+
+The router looks up the current IPv4 neighbor for each proxied connection. Clients behind another NAT may share an identity. Missing or ambiguous MACs follow the normal port behavior. A randomized MAC may need a new preference. Do not use these preferences as an access control list.
+
 ## Check a device in 30 seconds
 
 Open **设备验流** on the relevant tab. Accelerator uses the console selected in Xianniu. Game uses the configured client. In StarPass, open a website through the shared proxy first, then choose its source IP. Use **复制地址** to copy the listener address and port.

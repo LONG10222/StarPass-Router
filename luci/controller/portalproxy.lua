@@ -40,9 +40,16 @@ function dashboard_api()
             ['install-update']='/usr/bin/python3 /usr/libexec/portalproxy/gateway/updater.py install'
         }
         command=commands[operation]
+        if operation=='device-rule' then
+            local mac,mode=http.formvalue('mac'),http.formvalue('mode')
+            local modes={follow=true,direct=true,game=true,starpass=true,socks=true}
+            if type(mac)=='string' and #mac==12 and mac:match('^[a-f0-9]+$') and modes[mode] then
+                command='/usr/bin/python3 /usr/libexec/portalproxy/gateway/monitor.py device-rule '..mac..' '..mode
+            end
+        end
         if not command then http.status(400,'Bad Request');return end
     elseif method~='GET' then http.status(405,'Method Not Allowed');return end
-    -- Only literal commands are selected; submitted values never enter a shell.
+    -- Device arguments are limited to twelve lowercase hex digits and a fixed enum.
     local output=require('luci.sys').exec(command..' 2>/dev/null')
     local json=require 'luci.jsonc'
     local ok,data=pcall(json.parse,output)

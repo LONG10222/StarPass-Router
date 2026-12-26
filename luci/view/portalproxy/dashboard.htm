@@ -269,6 +269,12 @@
  .starpass-app .sp-home .sp-head strong {font-size:14px}
  .starpass-app .sp-diagnostics {grid-template-columns:minmax(0,1fr);gap:0}
 }
+.starpass-app .sp-alert {padding:10px 12px;border-left:3px solid #dc8423;background:rgba(220,132,35,.1);overflow-wrap:anywhere}
+.starpass-app .sp-timeline {max-height:280px;overflow:auto;font-size:13px}
+.starpass-app .sp-timeline>div {padding:8px 0;display:grid;gap:4px;border-bottom:1px solid var(--sp-edge);overflow-wrap:anywhere}
+.starpass-app .sp-policy {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:8px;margin:10px 0}
+.starpass-app .sp-policy select {margin:0;width:100%;min-width:0;max-width:100%;font-size:16px;color:var(--sp-text);background:var(--sp-card);height:40px;border:1px solid var(--sp-edge);border-radius:8px}
+@media(max-width:760px){.starpass-app .sp-policy {grid-template-columns:minmax(0,1fr)}}
 </style>
 <form method="post" enctype="multipart/form-data" action="<%=pcdata(REQUEST_URI)%>" id="starpass-form">
  <input type="hidden" name="token" value="<%=pcdata(token)%>" />
@@ -341,6 +347,31 @@
     <div><strong data-sp="name-<%=key%>"></strong><small data-sp="address-<%=key%>"></small><span data-sp="recent-<%=key%>">等待读取</span></div>
     <% end %>
    </div>
+   <div data-sp="alert" class="sp-alert" role="alert" hidden></div>
+   <details>
+    <summary data-sp="quality-summary">网络记录与提醒</summary>
+    <div class="sp-head"><small>保留最近 100 条，重启路由器后清空。提示音仅当前页面有效。</small>
+     <button type="button" class="starpass-action" data-sp="sound" aria-pressed="false">开启提示音</button>
+    </div>
+    <div data-sp="timeline" class="sp-timeline"></div>
+   </details>
+   <details>
+    <summary data-sp="policy-summary">设备策略</summary>
+    <p>仅影响通过代理入口建立的新连接。模式关闭、入口不匹配或设备未获授权时走默认网关。不会自动开启服务。</p>
+    <small>按 MAC 匹配，识别不到时跟随入口。游戏和加速仍需先在对应模式选定设备。</small>
+    <div class="sp-policy">
+     <select data-sp="rule-client" aria-label="设备"></select>
+     <select data-sp="rule-mode" aria-label="允许的模式">
+      <option value="follow">跟随入口</option>
+      <option value="direct">始终直连</option>
+      <option value="game">仅游戏共享</option>
+      <option value="starpass">仅星渡</option>
+      <option value="socks">仅鲜牛加速</option>
+     </select>
+     <button type="button" class="starpass-action" data-sp="rule-save" disabled>保存策略</button>
+    </div>
+    <small data-sp="rule-status" role="status"></small>
+   </details>
    <details>
     <summary data-sp="wifi-summary">软路由 Wi-Fi 接入权限</summary>
     <div class="sp-head"><small>授权仅影响星渡的两个代理入口。撤销后拒绝该网段的新连接。</small>
@@ -490,7 +521,7 @@
 cbi_init();
 (function () {
  'use strict';
- L.require('starpass.dashboard_v14').then(function(dashboard) {
+ L.require('starpass.dashboard_v15').then(function(dashboard) {
   dashboard.mount(document.getElementById('cbi-portalproxy_ui'), <%=require('luci.jsonc').stringify(url('admin','services','portalproxy','dashboard_api'))%>, <%=require('luci.jsonc').stringify(token)%>);
  }).catch(function(){
   var error=document.querySelector('[data-sp="api-error"]');
