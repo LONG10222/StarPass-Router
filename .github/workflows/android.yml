@@ -1,0 +1,19 @@
+name: Publish signed Android package
+on:
+  push:
+    tags: ['android-v1.2.0']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish Android without changing the router release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo '1d4b901532a63df6b7ffde0a92d267a9d0a33865540bec7deb52f186d4d7528f  StarPass-Router-1.2.0.apk' | sha256sum -c -
+          gh release create "$GITHUB_REF_NAME" StarPass-Router-1.2.0.apk --verify-tag --repo "$GITHUB_REPOSITORY" --title "星渡路由 Android 1.2.0" --notes-file NOTES.md --latest=false
